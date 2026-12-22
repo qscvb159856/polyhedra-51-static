@@ -1177,7 +1177,7 @@ export const lessonMath = {
       },
       {
         "t": "三、计算",
-        "d": "$h$ 为高。表面积 $S_{\\text{柱}}=S_{\\text{侧}}+2S_{\\text{底}}$，体积 $V_{\\text{柱}}=S_{\\text{底}}h$。"
+        "d": "$h$ 为高。<br>表面积$$S_{\\text{柱}}=S_{\\text{侧}}+2S_{\\text{底}}$$体积$$V_{\\text{柱}}=S_{\\text{底}}h$$"
       }
     ]
   },
@@ -1383,7 +1383,7 @@ export const lessonMath = {
       },
       {
         "t": "三、计算",
-        "d": "$h$ 为高。表面积 $S_{\\text{锥}}=S_{\\text{侧}}+S_{\\text{底}}$，体积 $V_{\\text{锥}}=\\frac13 S_{\\text{底}}h$。"
+        "d": "$h$ 为高。<br>表面积$$S_{\\text{锥}}=S_{\\text{侧}}+S_{\\text{底}}$$体积$$V_{\\text{锥}}=\\frac13 S_{\\text{底}}h$$"
       }
     ]
   },
@@ -1571,7 +1571,7 @@ export const lessonMath = {
       },
       {
         "t": "三、计算",
-        "d": "$S_1$、$S_2$ 分别为上、下底面积，$h$ 为高。表面积 $S_{\\text{台}}=S_{\\text{侧}}+S_1+S_2$，体积 $V_{\\text{台}}=\\frac h3(S_1+\\sqrt{S_1S_2}+S_2)$。"
+        "d": "$S_1$、$S_2$ 分别为上、下底面积，$h$ 为高。<br>表面积$$S_{\\text{台}}=S_{\\text{侧}}+S_1+S_2$$体积$$V_{\\text{台}}=\\frac h3(S_1+\\sqrt{S_1S_2}+S_2)$$"
       }
     ]
   },

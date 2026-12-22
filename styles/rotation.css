@@ -1,0 +1,324 @@
+/* ==========================================================================
+   styles/rotation.css — 3D 自动旋转调速控件（桌面 + 手机双端动态注入样式）
+   与深蓝薄荷青液态玻璃 HUD 风格一致，零遮挡模型与既有控件
+   ========================================================================== */
+
+.rot-ctrl {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 16;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px 5px 7px;
+  border-radius: 999px;
+  background: rgba(12, 23, 36, 0.84);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(117, 244, 200, 0.24);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36);
+  color: #edf4f2;
+  font-size: 12px;
+  user-select: none;
+  transition: bottom 0.2s ease, opacity 0.2s ease, border-color 0.2s ease;
+}
+
+.rot-ctrl.above-anim {
+  bottom: 58px;
+}
+
+.rot-ctrl.is-disabled {
+  opacity: 0.62;
+  border-color: rgba(165, 180, 195, 0.2);
+}
+
+.rot-ctrl[hidden] {
+  display: none !important;
+}
+
+/* 手机端折叠入口触发按钮（桌面默认隐藏） */
+.rot-mob-pill {
+  display: none;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(117, 244, 200, 0.28);
+  background: rgba(12, 23, 36, 0.86);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: #edf4f2;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.25;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.34);
+  touch-action: manipulation;
+}
+
+.rot-mob-pill .rot-pill-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #75f4c8;
+  box-shadow: 0 0 8px rgba(117, 244, 200, 0.75);
+  flex-shrink: 0;
+}
+
+.rot-mob-pill.stopped .rot-pill-dot {
+  background: #64748b;
+  box-shadow: none;
+}
+
+.rot-mob-pill .rot-pill-val {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  color: #75f4c8;
+}
+
+.rot-mob-pill.stopped .rot-pill-val {
+  color: #a5b4c3;
+}
+
+/* 面板主体（桌面常驻内联，手机点击展开悬浮） */
+.rot-panel {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rot-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(117, 244, 200, 0.36);
+  background: rgba(117, 244, 200, 0.14);
+  color: #75f4c8;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.16s, border-color 0.16s, color 0.16s;
+  touch-action: manipulation;
+}
+
+.rot-toggle:hover {
+  background: rgba(117, 244, 200, 0.24);
+  border-color: #75f4c8;
+}
+
+.rot-toggle.stopped {
+  background: rgba(148, 163, 184, 0.12);
+  border-color: rgba(148, 163, 184, 0.32);
+  color: #a5b4c3;
+}
+
+.rot-slider-wrap {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.rot-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 96px;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(165, 180, 195, 0.26);
+  outline: none;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.rot-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: #75f4c8;
+  border: 2px solid #080f18;
+  box-shadow: 0 0 10px rgba(117, 244, 200, 0.55);
+  cursor: pointer;
+  transition: transform 0.14s ease;
+}
+
+.rot-range::-webkit-slider-thumb:hover,
+.rot-range::-webkit-slider-thumb:active {
+  transform: scale(1.14);
+}
+
+.rot-range::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: #75f4c8;
+  border: 2px solid #080f18;
+  box-shadow: 0 0 10px rgba(117, 244, 200, 0.55);
+  cursor: pointer;
+}
+
+.rot-readout {
+  min-width: 48px;
+  text-align: right;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #75f4c8;
+  white-space: nowrap;
+}
+
+.rot-readout.stopped {
+  color: #94a3b8;
+}
+
+.rot-close {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1px solid rgba(165, 180, 195, 0.28);
+  background: rgba(15, 28, 44, 0.9);
+  color: #cbd5e1;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+  touch-action: manipulation;
+}
+
+/* 辨析测验页：放置在右下角空区，绝不遮挡顶部标题与「已答对」计分 */
+.rot-ctrl.quiz-mode {
+  right: 16px;
+  bottom: 12px;
+  top: auto;
+  z-index: 26;
+}
+
+/* ==========================================================================
+   移动端（<= 860px）：左上角紧凑胶囊触发器；展开时在顶栏同行横向铺开为单行 32px 细条，
+   垂直范围严格保持在顶部安全区内，绝不向下侵入 3D 模型或遮挡 C₁/D₁ 等顶点标签
+   ========================================================================== */
+@media (max-width: 860px) {
+  .rot-ctrl {
+    left: 8px;
+    top: 6px;
+    right: auto;
+    bottom: auto;
+    z-index: 24;
+    padding: 0;
+    border: none;
+    background: transparent;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    box-shadow: none;
+    flex-direction: row;
+    align-items: center;
+    gap: 0;
+  }
+
+  .rot-ctrl.above-anim {
+    bottom: auto;
+    top: 6px;
+  }
+
+  .rot-ctrl.quiz-mode {
+    left: 10px;
+    top: 8px;
+    right: auto;
+    bottom: auto;
+  }
+
+  .rot-mob-pill {
+    display: inline-flex;
+  }
+
+  .rot-panel {
+    display: none;
+  }
+
+  /* 展开态：替换胶囊为单行 32px 横向调速条，与顶部视角条同行高度，不向下延伸一丝一毫 */
+  .rot-ctrl.open {
+    left: 8px;
+    right: 8px;
+    top: 6px;
+  }
+
+  .rot-ctrl.open .rot-mob-pill {
+    display: none;
+  }
+
+  .rot-ctrl.open .rot-panel {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    height: 32px;
+    padding: 0 7px 0 6px;
+    border-radius: 999px;
+    background: rgba(10, 20, 32, 0.95);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid rgba(117, 244, 200, 0.36);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.48);
+  }
+
+  .rot-slider-wrap {
+    width: 100%;
+    gap: 6px;
+  }
+
+  .rot-toggle {
+    height: 24px;
+    padding: 0 8px;
+    font-size: 11px;
+    flex-shrink: 0;
+  }
+
+  .rot-range {
+    flex: 1;
+    min-width: 72px;
+    width: auto;
+    height: 5px;
+  }
+
+  .rot-range::-webkit-slider-thumb {
+    width: 18px;
+    height: 18px;
+  }
+
+  .rot-range::-moz-range-thumb {
+    width: 18px;
+    height: 18px;
+  }
+
+  .rot-readout {
+    min-width: 38px;
+    font-size: 11px;
+    flex-shrink: 0;
+  }
+
+  .rot-close {
+    display: inline-flex;
+  }
+}
+
+/* 超窄屏（<= 360px，如 320px）：收起态隐藏「转速」二字仅留绿点+数字，为右上视角条留足间距 */
+@media (max-width: 360px) {
+  .rot-mob-pill {
+    padding: 4px 8px;
+    gap: 4px;
+  }
+  .rot-pill-lbl {
+    display: none;
+  }
+}

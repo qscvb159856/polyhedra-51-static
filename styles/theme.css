@@ -558,11 +558,20 @@ body.navdragging, body.navdragging * { user-select: none !important; cursor: gra
   color: var(--cyan);
   margin-bottom: 3px;
 }
-.points li span {
+/* Keep description layout off the nested KaTeX spans. */
+.points li > span {
   font-size: 13.3px;
   color: var(--muted);
   line-height: 1.82;
   display: block;
+}
+.points .katex-display {
+  padding: 10px 4px;
+  margin: 4px 0 8px;
+}
+.points .katex-display:last-child { margin-bottom: 0; }
+@media (max-width: 350px) {
+  .points li { padding-inline: 8px; }
 }
 
 .props, .tabs {
@@ -582,7 +591,7 @@ body.navdragging, body.navdragging * { user-select: none !important; cursor: gra
   transition: all .18s ease;
 }
 .prop b { display: block; font-size: 14.5px; color: var(--copy); }
-.prop span, .tab span {
+.prop > span, .tab > span:last-child {
   display: block;
   font-size: 13px;
   line-height: 1.8;
@@ -1013,12 +1022,12 @@ input[type=range]::-moz-range-thumb {
   background: var(--cyan);
   overflow-wrap: anywhere;
 }
-.sstag.bad { background: var(--coral); color: #fff; }
+.sstag.bad { background: var(--coral); color: var(--ink); }
 .sstag.good { background: var(--cyan); color: var(--ink); }
 .sstag.calc { background: var(--amber); color: var(--ink); }
 .sstag .katex {
   color: inherit;
-  font-size: 1.02em;
+  font-size: calc(var(--step-size) + 4px);
   line-height: 1.2;
 }
 .sstag .katex .mfrac .frac-line {
@@ -1856,21 +1865,42 @@ body.projector .lead { font-size: 18px; line-height: 2.0; }
 body.projector .points li b,
 body.projector .prop b,
 body.projector .tab { font-size: 17.5px; }
-body.projector .points li span,
-body.projector .prop span,
-body.projector .tab span,
+body.projector .points li > span,
+body.projector .prop > span,
+body.projector .tab > span:last-child,
 body.projector .duocard p { font-size: 16px; }
 body.projector .fexpr { font-size: 19px; }
 body.projector .fvalue { font-size: 16.5px; }
 
 /* KaTeX 深色优化 */
 .katex {
-  font-size: 1.06em;
+  display: inline-block;
+  max-width: 100%;
+  font-size: max(17px, 1.21em);
+  letter-spacing: normal;
+  word-spacing: normal;
+  font-variant-numeric: normal;
+  text-align: initial;
   color: var(--copy);
 }
+.katex-display > .katex {
+  font-size: max(21px, 1.35em);
+  min-width: 0;
+  text-align: center;
+}
+/* Wrap between KaTeX bases only, keeping each radical or fraction intact. */
+.katex-display > .katex > .katex-html {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  row-gap: 0.6em;
+}
+body.projector .katex { font-size: max(20px, 1.22em); }
+body.projector .katex-display > .katex { font-size: max(25px, 1.35em); }
 .katex-display {
   margin: 11px 0;
-  padding: 10px 14px;
+  padding: 14px 10px;
   border-radius: 10px;
   background: rgba(8, 16, 28, 0.56);
   border: 1px solid rgba(117, 244, 200, 0.16);

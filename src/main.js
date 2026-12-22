@@ -2,10 +2,11 @@
    src/main.js — 立体几何 3D 互动课件主入口（全 51 页原生数学排版 + 防泄题联动）
    先加载本地全局 THREE 与本地 KaTeX，再动态导入 core/index.js 与 core/native.js
    ========================================================================== */
-import { createStageRenderer } from './renderer3d.js';
-import { renderNetPanel, highlightNetFace } from './net2d.js';
-import { createQuizController } from './quiz3d.js';
-import { createUI } from './ui.js';
+import { createStageRenderer } from './renderer3d.js?v=20261223-r1';
+import { renderNetPanel, highlightNetFace } from './net2d.js?v=20261223-r1';
+import { createQuizController } from './quiz3d.js?v=20261223-r1';
+import { createUI } from './ui.js?v=20261223-r1';
+import { createRotationControl } from './rotationControl.js?v=20261223-r1';
 
 async function bootstrap() {
   if (!window.THREE) {
@@ -13,13 +14,14 @@ async function bootstrap() {
   }
 
   const [core, nativeData] = await Promise.all([
-    import('../core/index.js'),
-    import('../core/native.js')
+    import('../core/index.js?v=20261223-r1'),
+    import('../core/native.js?v=20261223-r1')
   ]);
   const { LESSONS, createState, measure } = core;
   const { questions = [], lessonMath = {} } = nativeData;
 
   const canvas = document.getElementById('gl');
+  const stageWrap = document.getElementById('stagewrap');
   const stageEl = document.getElementById('stage');
   const labelEl = document.getElementById('labels');
   const pickEl = document.getElementById('pickinfo');
@@ -47,6 +49,18 @@ async function bootstrap() {
   const stage3d = createStageRenderer({ canvas, stageEl, labelEl, pickEl, core: stageCore });
   const quiz = createQuizController(quizBox, core);
 
+  const btnSpin = document.getElementById('btn-spin');
+  const rotCtrl = createRotationControl({
+    stageWrap,
+    stageEl,
+    topSpinBtn: btnSpin,
+    onChange({ enabled, speedDeg }) {
+      stage3d.setAutoRotate(enabled);
+      stage3d.setRotationSpeed(speedDeg);
+      quiz.setRotationConfig({ enabled, speedDeg });
+    }
+  });
+
   stage3d.setPickFaceCallback((face3d) => {
     if (state.frame.net) highlightNetFace(netBox, face3d);
   });
@@ -66,12 +80,22 @@ async function bootstrap() {
   function syncAnimBar() {
     if (!cutAnim) {
       animBar.hidden = true;
+      rotCtrl.setContext({
+        allowSpin: stage3d.isSpinAllowed(),
+        isQuiz: state.frame?.kind === 'quiz',
+        hasAnimBar: false
+      });
       return;
     }
     animBar.hidden = false;
     animPlayBtn.textContent = cutAnim.playing ? '暂停' : '播放';
     animRange.value = String(cutAnim.progress.toFixed(3));
     animVal.textContent = `${Math.round(cutAnim.progress * 100)}%`;
+    rotCtrl.setContext({
+      allowSpin: stage3d.isSpinAllowed(),
+      isQuiz: state.frame?.kind === 'quiz',
+      hasAnimBar: true
+    });
   }
 
   function startFrustumCutAnim(resetPhase = true) {
@@ -150,6 +174,11 @@ async function bootstrap() {
     ui.syncSliders(frame);
     ui.updateFormulas(frame);
     ui.updateTelemetry(frame, { hideNumbers: shouldHideNumbers() });
+    rotCtrl.setContext({
+      allowSpin: stage3d.isSpinAllowed(),
+      isQuiz: frame.kind === 'quiz',
+      hasAnimBar: !animBar.hidden
+    });
 
     if (window.__course) {
       window.__course.state = state;
@@ -334,14 +363,6 @@ async function bootstrap() {
     ui.toast(on ? '已开启教室投影大字模式' : '已恢复标准桌面字号');
   });
 
-  const btnSpin = document.getElementById('btn-spin');
-  let spinOn = true;
-  btnSpin?.addEventListener('click', () => {
-    spinOn = !spinOn;
-    btnSpin.classList.toggle('on', spinOn);
-    stage3d.setAutoRotate(spinOn);
-  });
-
   const btnLabels = document.getElementById('btn-labels');
   let labelsOn = true;
   btnLabels?.addEventListener('click', () => {
@@ -379,15 +400,16 @@ async function bootstrap() {
     else if (e.key === 'r' || e.key === 'R') { setViewActive('iso'); stage3d.resetView(); }
   });
 
-  // 每帧驱动动画与 Quiz 小画布
-  stage3d.setTickCallback((dt) => {
+  // 每帧驱动动画与 Quiz 小画布（rotDt 用于真实时间角速度积分，animDt 用于阻尼与局部过渡平滑）
+  stage3d.setTickCallback((rotDt, animDt) => {
+    const dtAnim = animDt != null ? animDt : Math.min(0.05, rotDt);
     if (state.frame.kind === 'quiz') {
-      quiz.tick(dt);
+      quiz.tick(rotDt);
     }
 
     if (cutAnim && cutAnim.playing) {
       if (cutAnim.mode === 'frustumCut') {
-        cutAnim.t += dt;
+        cutAnim.t += dtAnim;
         const p = (Math.sin(cutAnim.t * 0.35) + 1) / 2;
         cutAnim.progress = p;
         const f = state.set({ progress: p });
@@ -395,7 +417,7 @@ async function bootstrap() {
         ui.updateTelemetry(f, { hideNumbers: shouldHideNumbers() });
         syncAnimBar();
       } else if (cutAnim.mode === 'cutAway') {
-        cutAnim.t += dt;
+        cutAnim.t += dtAnim;
         const p = Math.min(1, cutAnim.t / cutAnim.dur);
         cutAnim.progress = p;
         const f = state.set({ progress: p });
@@ -419,6 +441,9 @@ async function bootstrap() {
     LESSONS,
     questions,
     lessonMath,
+    rotationControl: rotCtrl,
+    quiz,
+    stepSimulation: (dt) => stage3d.stepSimulation(dt),
     getPlaybackState: () => ({
       stepPlay: { ...stepPlay },
       cutAnim: cutAnim ? { ...cutAnim } : null

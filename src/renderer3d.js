@@ -264,17 +264,38 @@ export function createStageRenderer({ canvas, stageEl, labelEl, pickEl, core }) 
   const contentGroup = new THREE.Group();
   scene.add(contentGroup);
 
-  let builtParts = [];       // [{ spec, sub, geo, solid, er, aux, aux2, vis, center, isRev }]
+  let builtParts = [];       // [{ spec, sub, geo, solid, er, aux, aux2, vis, vertBack, dotScales, center, isRev }]
   let labelItems = [];       // 顶点或名称标注定义
   let labelNodes = [];
   let activeFrame = null;
   let lastLessonId = null;
   let autoRotate = true;
+  let rotationSpeedDeg = 16; // 统一真实时间角速度（度/秒），与刷新率无关
   let labelsVisible = true;
   let allowSpin = true;
+  let isUserDragging = false;
+  let wheelPauseUntil = 0;
   let pickedFaceIndex = -1;
   let onTick = null;
   let onPickFaceCb = null;
+
+  // 彻底关闭 Geo.OrbitControls 内置的逐帧 +=0.0055，改为本引擎统一按真实 dt 推进角速度
+  controls.state.autoRotate = false;
+
+  // 追踪手动拖动 / 触摸缩放 / 滚轮操作，交互期间暂停自动旋转且不抢视角
+  const onPointerDownTrack = () => { isUserDragging = true; };
+  const onPointerUpTrack = () => { isUserDragging = false; };
+  const onTouchStartTrack = () => { isUserDragging = true; };
+  const onTouchEndTrack = (e) => { if (!e.touches || e.touches.length === 0) isUserDragging = false; };
+  const onWheelTrack = () => { wheelPauseUntil = performance.now() + 260; };
+  canvas.addEventListener('pointerdown', onPointerDownTrack);
+  window.addEventListener('pointerup', onPointerUpTrack);
+  window.addEventListener('pointercancel', onPointerUpTrack);
+  window.addEventListener('blur', onPointerUpTrack);
+  canvas.addEventListener('touchstart', onTouchStartTrack, { passive: true });
+  canvas.addEventListener('touchend', onTouchEndTrack, { passive: true });
+  canvas.addEventListener('touchcancel', onTouchEndTrack, { passive: true });
+  canvas.addEventListener('wheel', onWheelTrack, { passive: true });
 
   // 调试钩子（兼容自动化验证）
   window.__course = {
@@ -282,7 +303,8 @@ export function createStageRenderer({ canvas, stageEl, labelEl, pickEl, core }) 
     get camera() { return camera; },
     get controls() { return controls; },
     get parts() { return builtParts; },
-    get frame() { return activeFrame; }
+    get frame() { return activeFrame; },
+    stepSimulation: (dt) => stepSimulation(dt)
   };
 
   function clearContent() {
@@ -303,7 +325,8 @@ export function createStageRenderer({ canvas, stageEl, labelEl, pickEl, core }) 
     sub.position.set(pos[0] || 0, pos[1] || 0, pos[2] || 0);
 
     const isCut = part.id === 'cut';
-    const partOpacity = part.opacity == null ? 0.94 : Math.max(0, Math.min(1, part.opacity));
+    const isTranslucent = isCut || (part.opacity != null && part.opacity < 0.999);
+    const partOpacity = isTranslucent ? Math.max(0, Math.min(1, part.opacity == null ? 0.92 : part.opacity)) : 1;
     const colorMap = isCut
       ? { base: 0xffa63a, side: 0xff6b35, section: 0xffd166, top: 0xff9f43 }
       : FACE_COLORS;
@@ -313,31 +336,43 @@ export function createStageRenderer({ canvas, stageEl, labelEl, pickEl, core }) 
       showDots,
       colorMap,
       dotSize: part.dotSize || 0.044,
-      opaque: !(isCut || partOpacity < 0.999),
+      opaque: !isTranslucent,
       opacity: partOpacity
     });
 
-    // 优化暗色场景材质高光与淡入淡出透明度
+    // 常规实体面严格走不透明 Z-buffer 通道并开 polygonOffset，杜绝旋转时透明面排序翻转与深度冲突
     solid.userData.faceMeshes.forEach((fm) => {
       fm.material.roughness = 0.44;
       fm.material.metalness = 0.08;
-      if (isCut || partOpacity < 0.999) {
+      fm.material.polygonOffset = true;
+      fm.material.polygonOffsetFactor = 1.5;
+      fm.material.polygonOffsetUnits = 1.5;
+      if (isTranslucent) {
         fm.material.transparent = true;
         fm.material.opacity = partOpacity;
-        if (isCut) {
-          fm.material.depthWrite = false;
-          fm.renderOrder = 6;
-        }
+        fm.material.depthWrite = false;
+        fm.renderOrder = 6;
+      } else {
+        fm.material.transparent = false;
+        fm.material.opacity = 1;
+        fm.material.depthWrite = true;
+        fm.renderOrder = 1;
       }
       fm.userData.baseColor = fm.material.color.clone();
     });
-    if (solid.userData.dots?.material) {
-      solid.userData.dots.material.color.setHex(DOT_COLOR);
-      solid.userData.dots.material.emissive.setHex(0x661e10);
-      solid.userData.dots.material.emissiveIntensity = 0.45;
-      if (partOpacity < 0.999) {
-        solid.userData.dots.material.transparent = true;
-        solid.userData.dots.material.opacity = partOpacity;
+    if (solid.userData.dots) {
+      const dots = solid.userData.dots;
+      dots.frustumCulled = false;
+      dots.renderOrder = 14;
+      dots.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      if (dots.material) {
+        dots.material.color.setHex(DOT_COLOR);
+        dots.material.emissive.setHex(0x661e10);
+        dots.material.emissiveIntensity = 0.45;
+        dots.material.transparent = true;
+        dots.material.opacity = partOpacity;
+        dots.material.depthTest = false;
+        dots.material.depthWrite = false;
       }
     }
     sub.add(solid);
@@ -351,12 +386,22 @@ export function createStageRenderer({ canvas, stageEl, labelEl, pickEl, core }) 
       er.object.material.emissive.setHex(0x9a3412);
       er.dashObject.material.color.setHex(0xfb923c);
     }
-    if (isCut || partOpacity < 0.999) {
-      [er.object, er.dashObject, er.hiObject].forEach((m) => {
-        m.material.transparent = true;
-        m.material.opacity = partOpacity;
-      });
-    }
+    // 棱线统一进入透明叠层通道，按严格递增 renderOrder (9 < 10 < 11 < 14 < 22) 绘制，彻底避免面/棱/顶点通道交错闪烁
+    er.dashObject.renderOrder = 9;
+    er.object.renderOrder = 10;
+    er.hiObject.renderOrder = 11;
+    er.dashObject.material.transparent = true;
+    er.dashObject.material.opacity = 0.78 * partOpacity;
+    er.dashObject.material.depthTest = false;
+    er.dashObject.material.depthWrite = false;
+    er.object.material.transparent = true;
+    er.object.material.opacity = 0.98 * partOpacity;
+    er.object.material.depthTest = false;
+    er.object.material.depthWrite = false;
+    er.hiObject.material.transparent = true;
+    er.hiObject.material.opacity = partOpacity;
+    er.hiObject.material.depthTest = false;
+    er.hiObject.material.depthWrite = false;
     sub.add(er.object, er.dashObject, er.hiObject);
 
     const gRad = geoRadius(geo);
@@ -391,6 +436,8 @@ export function createStageRenderer({ canvas, stageEl, labelEl, pickEl, core }) 
       aux,
       aux2,
       vis: null,
+      vertBack: null,
+      dotScales: null,
       hiEdges: part.hi?.edges ? part.hi.edges.slice() : null,
       center: geoCenter(geo),
       opacity: partOpacity,
@@ -682,9 +729,11 @@ export function createStageRenderer({ canvas, stageEl, labelEl, pickEl, core }) 
       computeFitCamera(false);
     }
 
-    // 同步执行一次相机、棱线与标签排版渲染，消除首帧 (0,0) 闪现
+    // 同步执行一次相机、棱线与标签排版渲染（绝不推进自动旋转角速度，也不重复叠加阻尼）
+    controls.state.autoRotate = false;
+    controls.state.damping = lessonChanged ? 1 : 0;
     controls.update();
-    updateEdgesAndLabels();
+    updateEdgesAndLabels(0);
     renderer.render(scene, camera);
   }
 
@@ -710,6 +759,12 @@ export function createStageRenderer({ canvas, stageEl, labelEl, pickEl, core }) 
   }
 
   function setAutoRotate(on) { autoRotate = !!on; }
+  function setRotationSpeed(degPerSec) {
+    const v = Number(degPerSec);
+    if (Number.isFinite(v)) rotationSpeedDeg = Math.max(0, Math.min(180, v));
+  }
+  function getRotationSpeed() { return rotationSpeedDeg; }
+  function isSpinAllowed() { return allowSpin; }
   function setLabelsVisible(on) {
     labelsVisible = !!on;
     paintLabelDOM();
@@ -785,7 +840,13 @@ export function createStageRenderer({ canvas, stageEl, labelEl, pickEl, core }) 
     if (onPickFaceCb) onPickFaceCb(pickedFaceIndex, hitMesh.userData);
   };
 
-  function updateEdgesAndLabels() {
+  const _dotMat = new THREE.Matrix4();
+  const _dotZero = new THREE.Matrix4().makeScale(0, 0, 0);
+  const _dotScaleVec = new THREE.Vector3();
+  const _dotPosVec = new THREE.Vector3();
+  const _dotQuat = new THREE.Quaternion();
+
+  function updateEdgesAndLabels(dt = 0) {
     const w = stageEl.clientWidth;
     const h = stageEl.clientHeight;
     if (!w || !h) return;
@@ -799,28 +860,71 @@ export function createStageRenderer({ canvas, stageEl, labelEl, pickEl, core }) 
       const edgeR = builtParts.length >= 3 ? 0.02 : 0.024;
       entry.er.update(entry.geo.edges, entry.geo.vertices, vis, edgeR, entry.hiEdges);
 
-      // 背面顶点判定 + 隐藏背面顶点红点
+      // 与滞回棱线严格同步的顶点前后判定（避免棱线仍为实线时端点小球提前频闪消失）
+      const vCount = entry.geo.vertices.length;
+      const hasVisibleEdge = new Uint8Array(vCount);
+      entry.geo.edges.forEach((e, ei) => {
+        if (vis[ei] && e.type !== 'ghost') {
+          if (e.a < vCount) hasVisibleEdge[e.a] = 1;
+          if (e.b < vCount) hasVisibleEdge[e.b] = 1;
+        }
+      });
+
       const cp = camera.position.clone().sub(entry.sub.position);
-      const front = new Set();
-      const back = new Set();
+      const bestDot = new Float32Array(vCount);
+      bestDot.fill(-Infinity);
       entry.geo.faces.forEach((f, fi) => {
         const n = normals[fi], c = centers[fi];
-        const isFront = (n && c) ? Geo.frontFacing(n, c, cp) > -0.02 : true;
-        f.indices.forEach((vi) => (isFront ? front : back).add(vi));
+        const d = (n && c) ? Geo.frontFacing(n, c, cp) : 1;
+        f.indices.forEach((vi) => {
+          if (vi < vCount && d > bestDot[vi]) bestDot[vi] = d;
+        });
       });
-      back.forEach((vi) => { if (front.has(vi)) back.delete(vi); });
 
+      const firstInit = !entry.vertBack || entry.vertBack.length !== vCount;
+      if (firstInit) {
+        entry.vertBack = new Uint8Array(vCount);
+        entry.dotScales = new Float32Array(vCount);
+      }
+
+      const front = new Set();
+      const back = new Set();
+      const VERT_HYST = 0.08;
+      for (let i = 0; i < vCount; i++) {
+        let isBack;
+        if (hasVisibleEdge[i]) {
+          // 只要连着任意一条可见实棱，该顶点必属前景，杜绝实棱端点无球的错位频闪
+          isBack = false;
+        } else if (firstInit) {
+          isBack = bestDot[i] <= 0;
+        } else {
+          const prevBack = entry.vertBack[i] === 1;
+          isBack = prevBack ? (bestDot[i] <= VERT_HYST) : (bestDot[i] < -VERT_HYST);
+        }
+        entry.vertBack[i] = isBack ? 1 : 0;
+        if (isBack) back.add(i);
+        else front.add(i);
+      }
+
+      // 顶点小球平滑缩放过渡（零 0/1 突变闪烁）
       const dots = entry.solid.userData.dots;
       if (dots) {
-        const mat4 = new THREE.Matrix4();
-        const zero = new THREE.Matrix4().makeScale(0, 0, 0);
-        for (let i = 0; i < entry.geo.vertices.length; i++) {
-          if (back.has(i)) {
-            dots.setMatrixAt(i, zero);
+        const ease = (firstInit || dt <= 0) ? 1 : (1 - Math.exp(-18 * dt));
+        for (let i = 0; i < vCount; i++) {
+          const targetS = entry.vertBack[i] ? 0 : 1;
+          let curS = firstInit ? targetS : entry.dotScales[i];
+          curS += (targetS - curS) * ease;
+          if (curS < 0.02) curS = 0;
+          else if (curS > 0.98) curS = 1;
+          entry.dotScales[i] = curS;
+          if (curS <= 0) {
+            dots.setMatrixAt(i, _dotZero);
           } else {
             const v = entry.geo.vertices[i];
-            mat4.makeTranslation(v.x, v.y, v.z);
-            dots.setMatrixAt(i, mat4);
+            _dotPosVec.set(v.x, v.y, v.z);
+            _dotScaleVec.set(curS, curS, curS);
+            _dotMat.compose(_dotPosVec, _dotQuat, _dotScaleVec);
+            dots.setMatrixAt(i, _dotMat);
           }
         }
         dots.instanceMatrix.needsUpdate = true;
@@ -835,7 +939,7 @@ export function createStageRenderer({ canvas, stageEl, labelEl, pickEl, core }) 
     const outDist = Math.max(0.14, (isCompact ? 16 : 22) * wpp);
     const placedVLabels = [];
 
-    // 预投影可见棱线段（用于背面标签避让亮色轮廓棱）
+    // 预投影可见棱线段（用于背面标签平滑避让亮色轮廓棱）
     const frontSegs = [];
     builtParts.forEach((entry) => {
       if (entry.isRev || !entry.geo || !entry.vis) return;
@@ -868,7 +972,6 @@ export function createStageRenderer({ canvas, stageEl, labelEl, pickEl, core }) 
       const localV = item.localPoint || entry.geo.vertices[item.i];
       if (!localV) { el.style.display = 'none'; return; }
 
-      // 优先沿水平径向 + 适度纵向外推，避免上下底面顶点朝内挤压
       const dir = new THREE.Vector3(
         localV.x - entry.center.x,
         (localV.y - entry.center.y) * 0.55,
@@ -886,6 +989,7 @@ export function createStageRenderer({ canvas, stageEl, labelEl, pickEl, core }) 
       const anchor = Geo.project(localV.clone().add(entry.sub.position), camera, w, h);
 
       placedVLabels.push({
+        item,
         el,
         entry,
         isBack,
@@ -896,7 +1000,7 @@ export function createStageRenderer({ canvas, stageEl, labelEl, pickEl, core }) 
       });
     });
 
-    // 背面标签避让亮色前景棱线（防止标签直接压在侧棱上）
+    // 背面标签平滑二次衰减避让前景棱线（无临界阶跃跳变）
     const edgeClear = isCompact ? 13 : 16;
     for (const lb of placedVLabels) {
       if (!lb.isBack) continue;
@@ -909,7 +1013,8 @@ export function createStageRenderer({ canvas, stageEl, labelEl, pickEl, core }) 
         const dx = lb.x - px, dy = lb.y - py;
         const dist = Math.hypot(dx, dy);
         if (dist < edgeClear) {
-          const push = edgeClear - dist + 2;
+          const ratio = 1 - dist / edgeClear;
+          const push = edgeClear * ratio * ratio * 0.95;
           if (dist > 0.5) {
             lb.x += (dx / dist) * push;
             lb.y += (dy / dist) * push;
@@ -922,41 +1027,44 @@ export function createStageRenderer({ canvas, stageEl, labelEl, pickEl, core }) 
       }
     }
 
-    // 2D 屏幕空间迭代避让（消除顶面/底面或窄屏标签重叠，同时避开顶/底 HUD 条）
+    // 2D 连续椭圆排斥避让（彻底替代原 ox < oy 正交轴切换造成的旋转跳变）
     const minW = isCompact ? 25 : 32;
     const minH = isCompact ? 19 : 24;
     const topSafe = isCompact ? 42 : 22;
     const botSafe = isCompact ? 44 : 26;
     const sideSafe = isCompact ? 16 : 22;
+    const maxDrift = isCompact ? 30 : 38;
 
-    for (let iter = 0; iter < 10; iter++) {
+    for (let iter = 0; iter < 8; iter++) {
       let moved = false;
       for (let i = 0; i < placedVLabels.length; i++) {
         for (let j = i + 1; j < placedVLabels.length; j++) {
           const a = placedVLabels[i], b = placedVLabels[j];
           const dx = b.x - a.x;
           const dy = b.y - a.y;
-          const ox = minW - Math.abs(dx);
-          const oy = minH - Math.abs(dy);
-          if (ox > 0 && oy > 0) {
+          const nx = dx / minW;
+          const ny = dy / minH;
+          const r = Math.hypot(nx, ny);
+          if (r < 1) {
             moved = true;
-            if (ox < oy) {
-              const s = dx === 0 ? (i % 2 === 0 ? 1 : -1) : Math.sign(dx);
-              const shift = ox * 0.54;
-              a.x -= s * shift;
-              b.x += s * shift;
+            let ux, uy;
+            if (r > 1e-4) {
+              ux = nx / r;
+              uy = ny / r;
             } else {
-              const s = dy === 0 ? (i % 2 === 0 ? 1 : -1) : Math.sign(dy);
-              const shift = oy * 0.54;
-              a.y -= s * shift;
-              b.y += s * shift;
+              const ang = ((i * 7 + j * 13) % 12) * (Math.PI / 6);
+              ux = Math.cos(ang);
+              uy = Math.sin(ang);
             }
+            const overlap = (1 - r) * 0.46;
+            const sx = ux * overlap * minW;
+            const sy = uy * overlap * minH;
+            a.x -= sx; a.y -= sy;
+            b.x += sx; b.y += sy;
           }
         }
       }
       for (const lb of placedVLabels) {
-        // 限制最大漂移距离，保持标签与对应顶点清晰关联
-        const maxDrift = isCompact ? 30 : 38;
         const ddx = lb.x - lb.ax, ddy = lb.y - lb.ay;
         const dd = Math.hypot(ddx, ddy);
         if (dd > maxDrift) {
@@ -969,28 +1077,103 @@ export function createStageRenderer({ canvas, stageEl, labelEl, pickEl, core }) 
       if (!moved) break;
     }
 
+    // 对避让偏移量 (ox, oy) 做帧率无关时间平滑，锚点 (ax, ay) 零延迟紧跟 3D 顶点
+    const smoothAlpha = dt > 0 ? (1 - Math.exp(-15 * dt)) : 1;
     for (const lb of placedVLabels) {
+      const targetOx = lb.x - lb.ax;
+      const targetOy = lb.y - lb.ay;
+      if (lb.item._ox == null || dt <= 0) {
+        lb.item._ox = targetOx;
+        lb.item._oy = targetOy;
+      } else {
+        lb.item._ox += (targetOx - lb.item._ox) * smoothAlpha;
+        lb.item._oy += (targetOy - lb.item._oy) * smoothAlpha;
+      }
+      const fx = Math.max(sideSafe, Math.min(w - sideSafe, lb.ax + lb.item._ox));
+      const fy = Math.max(topSafe, Math.min(h - botSafe, lb.ay + lb.item._oy));
+
       lb.el.style.display = 'block';
       lb.el.style.opacity = lb.entry.opacity != null && lb.entry.opacity < 0.99 ? String(lb.entry.opacity.toFixed(2)) : '';
-      lb.el.style.transform = `translate(-50%,-50%) translate(${lb.x.toFixed(1)}px,${lb.y.toFixed(1)}px)`;
+      lb.el.style.transform = `translate(-50%,-50%) translate(${fx.toFixed(1)}px,${fy.toFixed(1)}px)`;
       lb.el.classList.toggle('back', lb.isBack);
     }
   }
 
   let rafId = 0;
-  let lastT = performance.now();
+  let lastT = null;
+  let skipNextDelta = false;
+  // 前台低帧率（如 10/15fps）及短卡顿（<= 500ms）按真实时间完整积分；超过 500ms 视为后台切回或异常长暂停，直接丢弃避免跳角
+  const MAX_VALID_FRAME_DT = 0.5;
+
+  // 后台切回前台时复位时间戳并跳过切回首帧，防止切屏后角度突跳
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      isUserDragging = false;
+      skipNextDelta = true;
+    } else {
+      lastT = performance.now();
+      skipNextDelta = true;
+    }
+  });
+
+  function stepSimulation(rawDt) {
+    const numDt = Number(rawDt);
+    // 角度积分使用未做 50ms 截断的真实有效 dt（仅丢弃 <=0 或 >0.5s 的异常长暂停/后台帧）
+    const rotDt = (Number.isFinite(numDt) && numDt > 0 && numDt <= MAX_VALID_FRAME_DT && !document.hidden)
+      ? numDt
+      : 0;
+    // 阻尼与局部过渡动画单独限幅至 50ms，避免低帧/短卡顿时阻尼过冲，同时不影响真实角速度积分
+    const dampDt = Math.min(0.05, rotDt);
+
+    if (onTick) onTick(rotDt, dampDt);
+
+    // 永远关闭 Geo.OrbitControls 内置逐帧自转，仅由此处按真实时间角速度 (deg/s) 唯一驱动
+    controls.state.autoRotate = false;
+
+    const nowMs = performance.now();
+    const canSpin = autoRotate && allowSpin && rotationSpeedDeg > 0
+      && !isUserDragging && nowMs >= wheelPauseUntil && !document.hidden;
+
+    if (canSpin && rotDt > 0) {
+      const dTheta = (rotationSpeedDeg * Math.PI / 180) * rotDt;
+      controls.state.tTheta += dTheta;
+      controls.state.theta += dTheta;
+    }
+
+    // 帧率无关指数阻尼（等效 60Hz 下 0.14 => lambda = 9.05/s）
+    controls.state.damping = dampDt > 0 ? (1 - Math.exp(-9.05 * dampDt)) : 0;
+    controls.update();
+    updateEdgesAndLabels(dampDt);
+    renderer.render(scene, camera);
+  }
+
   function start() {
+    if (rafId) return; // 杜绝重复 start() 导致双循环累加角速度
+    lastT = performance.now();
     function loop(now) {
       rafId = requestAnimationFrame(loop);
-      const dt = Math.min(0.05, (now - lastT) / 1000);
+      if (document.hidden) {
+        lastT = now;
+        skipNextDelta = true;
+        return;
+      }
+      let dt = lastT == null ? 0 : (now - lastT) / 1000;
       lastT = now;
-      if (onTick) onTick(dt);
-      controls.state.autoRotate = autoRotate && allowSpin;
-      controls.update();
-      updateEdgesAndLabels();
-      renderer.render(scene, camera);
+      if (skipNextDelta) {
+        skipNextDelta = false;
+        dt = 0;
+      }
+      stepSimulation(dt);
     }
     rafId = requestAnimationFrame(loop);
+  }
+
+  function stop() {
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+    lastT = null;
   }
 
   function setTickCallback(fn) { onTick = fn; }
@@ -998,12 +1181,17 @@ export function createStageRenderer({ canvas, stageEl, labelEl, pickEl, core }) 
 
   return {
     start,
+    stop,
+    stepSimulation,
     resize,
     renderFrame,
     highlightFace3D,
     setViewPreset,
     resetView,
     setAutoRotate,
+    setRotationSpeed,
+    getRotationSpeed,
+    isSpinAllowed,
     setLabelsVisible,
     setTickCallback,
     setPickFaceCallback,

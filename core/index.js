@@ -1,7 +1,7 @@
-import './geo.js'
-import './solids.js'
-import './figs.js'
-import './lessons.js'
+import './geo.js?v=20261223-r1'
+import './solids.js?v=20261223-r1'
+import './figs.js?v=20261223-r1'
+import './lessons.js?v=20261223-r1'
 
 export const {Geo,Solids,Figs,LESSONS}=window
 const byId=new Map(LESSONS.map(l=>[l.id,l]))

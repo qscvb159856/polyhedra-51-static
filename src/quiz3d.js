@@ -13,6 +13,15 @@ const MINI_FACE_COLORS = {
 export function createQuizController(quizBox, core) {
   const { Geo, Solids } = core;
   let minis = [];
+  let rotEnabled = true;
+  let rotSpeedDeg = 16; // 与主舞台统一的真实时间角速度（度/秒）
+
+  function setRotationConfig({ enabled, speedDeg } = {}) {
+    if (enabled != null) rotEnabled = !!enabled;
+    if (speedDeg != null && Number.isFinite(Number(speedDeg))) {
+      rotSpeedDeg = Math.max(0, Math.min(180, Number(speedDeg)));
+    }
+  }
 
   function dispose() {
     minis.forEach((m) => {
@@ -129,11 +138,15 @@ export function createQuizController(quizBox, core) {
     let edges = null;
 
     if (geo) {
-      solid = Geo.makeSolid(geo, { showDots: false, colorMap: MINI_FACE_COLORS });
+      solid = Geo.makeSolid(geo, { showDots: false, colorMap: MINI_FACE_COLORS, opaque: true });
       holder.add(solid);
       edges = new Geo.EdgeRenderer(140, 700, 20);
       edges.object.material.color.setHex(0xdff4ff);
+      edges.object.material.transparent = true;
+      edges.object.material.opacity = 0.96;
       edges.dashObject.material.color.setHex(0x627d9c);
+      edges.dashObject.material.transparent = true;
+      edges.dashObject.material.opacity = 0.78;
       holder.add(edges.object, edges.dashObject);
     } else if (part.revolution) {
       solid = Solids.revolution(part.revolution.kind, part.revolution.opts || {});
@@ -167,9 +180,14 @@ export function createQuizController(quizBox, core) {
     const center = box.isEmpty() ? new THREE.Vector3(0, 0.75, 0) : box.getCenter(new THREE.Vector3());
     const size = box.isEmpty() ? new THREE.Vector3(1.8, 1.8, 1.8) : box.getSize(new THREE.Vector3());
     const r = Math.max(size.x, size.y, size.z) * 1.45;
+    const MAX_VALID_DT = 0.5;
     let angle = 0.55;
+    let prevVis = null;
 
-    function tick(dt) {
+    function tick(rawDt) {
+      const numDt = Number(rawDt);
+      // 前台低帧率（10/15fps 等 <=500ms）按实际时间完整积分，超过 500ms 异常暂停或后台帧丢弃
+      const dt = (Number.isFinite(numDt) && numDt > 0 && numDt <= MAX_VALID_DT && !document.hidden) ? numDt : 0;
       const w = cv.clientWidth || 220;
       const h = cv.clientHeight || 150;
       if (cv.width !== Math.round(w * renderer.getPixelRatio()) || cv.height !== Math.round(h * renderer.getPixelRatio())) {
@@ -177,7 +195,9 @@ export function createQuizController(quizBox, core) {
         camera.aspect = w / h;
         camera.updateProjectionMatrix();
       }
-      angle += dt * 0.45;
+      if (rotEnabled && rotSpeedDeg > 0 && dt > 0) {
+        angle += dt * (rotSpeedDeg * Math.PI / 180);
+      }
       camera.position.set(
         center.x + Math.sin(angle) * r,
         center.y + r * 0.55,
@@ -185,18 +205,24 @@ export function createQuizController(quizBox, core) {
       );
       camera.lookAt(center);
       if (geo && solid?.userData?.normals && edges) {
-        const vis = Geo.computeVisibility(geo, camera, solid.userData.normals, solid.userData.centers);
-        edges.update(geo.edges, geo.vertices, vis, 0.02);
+        prevVis = Geo.computeVisibility(geo, camera, solid.userData.normals, solid.userData.centers, null, prevVis);
+        edges.update(geo.edges, geo.vertices, prevVis, 0.02);
       }
       renderer.render(scene, camera);
     }
 
-    return { renderer, scene, tick };
+    return { renderer, scene, tick, getAngle: () => angle };
   }
 
   function tick(dt) {
     for (const m of minis) m.tick(dt);
   }
 
-  return { mount, dispose, tick };
+  return {
+    mount,
+    dispose,
+    tick,
+    setRotationConfig,
+    getAngles: () => minis.map((m) => m.getAngle())
+  };
 }

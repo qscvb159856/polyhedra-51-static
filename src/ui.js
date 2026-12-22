@@ -1,7 +1,7 @@
 /* ==========================================================================
    src/ui.js — 51 页全量原生数学排版 UI（离线 KaTeX + 交互题卡 + 目录/高亮/分栏）
    ========================================================================== */
-import { renderQuestionDiagram } from './diagrams.js';
+import { renderQuestionDiagram } from './diagrams.js?v=20261223-r1';
 
 const HL_KEY = 'polyhl_v1';
 const ORDER_KEY = 'polyorder_v1';
