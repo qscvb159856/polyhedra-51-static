@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#080F18" />
+  <title>空间几何体中的多面体 · 3D 动态几何实验室</title>
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="vendor/katex/katex.min.css" />
+  <link rel="stylesheet" href="styles/theme.css" />
+</head>
+<body>
+  <header class="topbar" role="banner">
+    <div class="brand">
+      <div class="brand-icon" aria-hidden="true">
+        <svg viewBox="0 0 32 32" width="22" height="22" fill="none">
+          <polygon points="16,4 27,10.5 27,21.5 16,28 5,21.5 5,10.5" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+          <polyline points="5,10.5 16,17 27,10.5" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+          <line x1="16" y1="17" x2="16" y2="28" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+          <line x1="16" y1="4" x2="16" y2="17" stroke="currentColor" stroke-opacity="0.38" stroke-width="1.3" stroke-dasharray="2.5 2.5"/>
+        </svg>
+      </div>
+      <div class="brandtxt">
+        <h1>空间几何体中的多面体</h1>
+        <p>高中数学 · 3D 动态几何实验室</p>
+      </div>
+    </div>
+
+    <nav class="chaptertabs" id="chaptertabs" aria-label="章节切换"></nav>
+
+    <div class="topactions">
+      <button class="tbtn" id="btn-dir" type="button" title="课程目录">
+        <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 5h14M3 10h14M3 15h10"/></svg>
+        <span>目录</span>
+      </button>
+      <button class="tbtn" id="btn-projector" type="button" title="切换教室投影大字模式">
+        <span>投影大字</span>
+      </button>
+      <button class="tbtn" id="btn-hl" type="button" title="选中正文文字后自动加高亮块（再点一次可取消）">
+        <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 3.5l3 3-8.5 8.5H5v-3l8.5-8.5z"/><path d="M4 17h12"/></svg>
+        <span>高亮</span>
+      </button>
+      <button class="tbtn on" id="btn-labels" type="button" title="显示/隐藏顶点与名称标注">
+        <span>顶点标注</span>
+      </button>
+      <button class="tbtn on" id="btn-spin" type="button" title="自动旋转开关">
+        <span>自动旋转</span>
+      </button>
+      <button class="tbtn" id="btn-reset" type="button" title="重置视角 (R)">
+        <span>重置视角</span>
+      </button>
+      <button class="tbtn" id="btn-full" type="button" title="全屏演示">
+        <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4"/></svg>
+        <span>全屏</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="shell">
+    <aside class="sidebar liquid-glass" id="sidebar" aria-label="课程目录">
+      <div class="sidehead">
+        <span class="sidetitle">课程目录 <em id="sidecount">51 页</em></span>
+        <div class="sideact">
+          <button class="sidereset" id="btn-order-reset" type="button" title="恢复默认顺序">↺ 复原顺序</button>
+          <button class="sideclose" id="btn-dir-close" type="button" title="收起目录" aria-label="收起目录">×</button>
+        </div>
+      </div>
+      <nav id="navlist" class="navlist"></nav>
+      <div class="sidefoot">
+        <p>拖动 <b>⋮⋮</b> 调整播放顺序 · 点击 <b>眼睛</b> 跳过隐藏页</p>
+      </div>
+    </aside>
+
+    <main class="main" id="main">
+      <section class="panel" id="panel">
+        <div class="panelhead" id="panelhead">
+          <span class="chapchip" id="chaptertag">导论</span>
+          <h2 id="ltitle">空间几何体中的多面体</h2>
+          <p id="lsubtitle" class="sub"></p>
+        </div>
+        <div class="panelbody" id="content"></div>
+      </section>
+
+      <div class="splitter" id="splitter" title="拖动调整正文宽度 · 双击恢复默认" role="separator" aria-orientation="vertical"></div>
+
+      <section class="stagewrap" id="stagewrap">
+        <div class="stage" id="stage">
+          <canvas id="gl"></canvas>
+          <div id="labels" class="labels"></div>
+
+          <!-- 左上角：实验读数 / 实时几何量测悬浮卡 -->
+          <div class="hud-telemetry liquid-glass" id="hud-telemetry" hidden>
+            <div class="hud-tele-head">
+              <span class="hud-dot"></span>
+              <span id="hud-tele-title">实时几何读数</span>
+            </div>
+            <div class="hud-tele-grid" id="hud-tele-grid"></div>
+          </div>
+
+          <!-- 右上角：视角预设切换 + 图种提示 -->
+          <div class="hud-topright" id="hud-topright">
+            <div class="view-switcher liquid-glass" id="view-switcher" role="group" aria-label="视角切换">
+              <button type="button" class="vsw on" data-view="iso">立体</button>
+              <button type="button" class="vsw" data-view="top">俯视</button>
+              <button type="button" class="vsw" data-view="front">前视</button>
+              <button type="button" class="vsw" data-view="side">侧视</button>
+            </div>
+            <div id="stagekind" class="stagekind"></div>
+          </div>
+
+          <!-- 中上 / 底部精讲徽标（按需启用） -->
+          <div id="solbadge" class="solbadge"></div>
+          <div id="solcap" class="solcap"></div>
+
+          <!-- 左下角：点击面识别与提示 -->
+          <div id="pickinfo" class="pickinfo liquid-glass"></div>
+          <div class="stagehint" id="stagehint">拖动旋转 · 滚轮缩放 · 右键平移 · 点面识别</div>
+
+          <!-- 右下角：动态截面 / 截取动画控制器（frustumCut / pyr-q2） -->
+          <div class="anim-bar liquid-glass" id="anim-bar" hidden>
+            <button type="button" class="abtn primary" id="anim-play">暂停</button>
+            <input type="range" id="anim-range" min="0" max="1" step="0.005" value="0.5" aria-label="动画进度" />
+            <output id="anim-val">50%</output>
+            <button type="button" class="abtn" id="anim-replay" title="重播">重播</button>
+          </div>
+        </div>
+
+        <div class="netpanel" id="netbox"></div>
+        <div class="quizpanel" id="quizbox"></div>
+      </section>
+    </main>
+  </div>
+
+  <div class="dirmask" id="dirmask"></div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <footer class="bottombar" role="contentinfo">
+    <button class="nav" id="btn-prev" type="button">‹ 上一页</button>
+    <div class="progress" id="progress-track" title="点击快速跳转进度">
+      <div class="progressbar" id="progressbar"></div>
+    </div>
+    <span class="pagenum" id="pagenum">1 / 51</span>
+    <button class="nav primary" id="btn-next" type="button">下一页 ›</button>
+  </footer>
+
+  <!-- 先加载本地 Three.js（r150）与本地 KaTeX，再动态加载 core/index.js 与 core/native.js -->
+  <script src="vendor/three.min.js"></script>
+  <script src="vendor/katex/katex.min.js"></script>
+  <script src="vendor/katex/auto-render.min.js"></script>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

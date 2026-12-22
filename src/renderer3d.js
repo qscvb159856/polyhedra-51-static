@@ -1,0 +1,1014 @@
+/* ==========================================================================
+   renderer3d.js — 深色科学实验室 3D 舞台渲染引擎
+   统一消费 core/index.js 产出的 frame = { lesson, kind, params, controls, parts, values, net, stage }
+   ========================================================================== */
+
+const FACE_COLORS = {
+  base: 0xd99b26,     // 下底面：暖琥珀金
+  top: 0x26bfa0,      // 上底面：教书匠薄荷青
+  side: 0x266bd6,     // 侧面：深海科技蓝
+  section: 0xf26430,  // 截面：高饱和珊瑚橙
+  apex: 0x8b5cf6      // 顶点/辅助：星云紫
+};
+
+const REV_COLORS = {
+  cylinder: 0x266bd6,
+  cone: 0x26bfa0,
+  frustum: 0xd99b26,
+  sphere: 0x8b5cf6
+};
+
+const HI_FACE_COLOR = 0xff9436;
+const HI_FACE_EMISSIVE = 0x6e2c00;
+
+const EDGE_SOLID_COLOR = 0xdff4ff;   // 可见棱：冰蓝白高亮轮廓
+const EDGE_DASH_COLOR = 0x627d9c;    // 隐藏棱：冷静灰蓝虚线
+const EDGE_HI_COLOR = 0x75f4c8;      // 高亮棱：荧光薄荷青
+const AUX_COLOR = 0xf062ff;          // 辅助线 1（实线作图线）：高对比荧光洋红紫
+const AUX2_COLOR = 0x22e6ff;         // 辅助线 2（虚线高/投影）：高对比电光青
+const DOT_COLOR = 0xff785a;          // 顶点高亮珠
+
+const EDGE_OF_TYPE = {
+  base: 'baseEdge',
+  top: 'topEdge',
+  lateral: 'lateral',
+  baseEdge: 'baseEdge',
+  topEdge: 'topEdge'
+};
+
+const AUTO_LETTERS = 'ABCDEFGHIJKLMN';
+
+const VIEW_PRESETS = {
+  iso:   { theta: Math.PI * 0.125, phi: Math.PI * 0.32 },
+  top:   { theta: 0.001,           phi: 0.06 },
+  front: { theta: 0.001,           phi: Math.PI * 0.495 },
+  side:  { theta: Math.PI * 0.5,   phi: Math.PI * 0.495 }
+};
+
+function disposeObject(obj) {
+  if (!obj) return;
+  obj.traverse?.((o) => {
+    if (o.geometry && typeof o.geometry.dispose === 'function') o.geometry.dispose();
+    if (o.material) {
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      mats.forEach((m) => m && typeof m.dispose === 'function' && m.dispose());
+    }
+  });
+  if (obj.parent) obj.parent.remove(obj);
+}
+
+function geoCenter(geo) {
+  const c = new THREE.Vector3();
+  if (!geo || !geo.vertices || !geo.vertices.length) return c;
+  for (const v of geo.vertices) c.add(v);
+  return c.multiplyScalar(1 / geo.vertices.length);
+}
+
+function autoLabelsForGeo(geo) {
+  if (!geo || !geo.vertices || !geo.vertices.length) return [];
+  const n = geo.vertices.length;
+  const kind = geo.kind;
+  const out = [];
+  const put = (i, t) => { if (i < n) out.push({ i, t }); };
+
+  if (
+    ['prism', 'box', 'frustum', 'prismatoid', 'skewFrustum',
+      'rhombusPrism', 'rhombusFrustum', 'wholeFrustum', 'cutI', 'cutII'].includes(kind)
+  ) {
+    const half = Math.floor(n / 2);
+    for (let i = 0; i < half && i < AUTO_LETTERS.length; i++) put(i, AUTO_LETTERS[i]);
+    for (let i = 0; i < half && i < AUTO_LETTERS.length; i++) put(half + i, AUTO_LETTERS[i] + '₁');
+  } else if (kind === 'pyramid') {
+    for (let i = 0; i < n - 1 && i < AUTO_LETTERS.length; i++) put(i, AUTO_LETTERS[i]);
+    put(n - 1, 'P');
+  } else if (kind === 'rest') {
+    ['B', 'C', 'C₁', 'B₁', 'A₁'].forEach((t, i) => put(i, t));
+  } else if (kind === 'flatHex') {
+    put(0, 'O');
+    ['A', 'B', 'C', 'D', 'E', 'F'].forEach((t, k) => put(1 + k * 2, t));
+  } else {
+    for (let i = 0; i < n && i < AUTO_LETTERS.length; i++) put(i, AUTO_LETTERS[i]);
+  }
+  return out;
+}
+
+function styleAuxRenderer(auxObj, colorHex) {
+  if (!auxObj?.object) return;
+  if (auxObj.object.material?.dispose) auxObj.object.material.dispose();
+  // 使用透明阶段高 renderOrder 的 MeshBasicMaterial，确保穿透透明/实心面始终清晰不被冲淡
+  auxObj.object.material = new THREE.MeshBasicMaterial({
+    color: colorHex,
+    transparent: true,
+    opacity: 0.96,
+    depthTest: false,
+    depthWrite: false
+  });
+  auxObj.object.renderOrder = 22;
+}
+
+function buildDashedSegs(segs, dashLen, gapLen) {
+  const out = [];
+  for (const s of segs) {
+    const a = s.a instanceof THREE.Vector3 ? s.a : new THREE.Vector3(s.a.x, s.a.y, s.a.z);
+    const b = s.b instanceof THREE.Vector3 ? s.b : new THREE.Vector3(s.b.x, s.b.y, s.b.z);
+    const len = a.distanceTo(b);
+    if (len < 1e-5) continue;
+    const step = dashLen + gapLen;
+    const cnt = Math.max(2, Math.floor(len / step));
+    const unit = len / cnt;
+    const drawFrac = dashLen / step;
+    for (let k = 0; k < cnt; k++) {
+      const t0 = (k * unit) / len;
+      const t1 = Math.min(1, (k * unit + unit * drawFrac) / len);
+      out.push({ a: a.clone().lerp(b, t0), b: a.clone().lerp(b, t1) });
+    }
+  }
+  return out;
+}
+
+function geoRadius(geo) {
+  const c = geoCenter(geo);
+  let r = 0;
+  for (const v of geo.vertices) r = Math.max(r, v.distanceTo(c));
+  return r || 1;
+}
+function styleEdgeRenderer(er) {
+  if (er.object?.material) {
+    er.object.material.color.setHex(EDGE_SOLID_COLOR);
+    er.object.material.emissive.setHex(0x285675);
+    er.object.material.emissiveIntensity = 0.38;
+    er.object.material.roughness = 0.25;
+    er.object.material.metalness = 0.1;
+  }
+  if (er.dashObject?.material) {
+    er.dashObject.material.color.setHex(EDGE_DASH_COLOR);
+    er.dashObject.material.emissive.setHex(0x162638);
+    er.dashObject.material.emissiveIntensity = 0.25;
+    er.dashObject.material.roughness = 0.55;
+  }
+  if (er.hiObject?.material) {
+    er.hiObject.material.color.setHex(EDGE_HI_COLOR);
+    er.hiObject.material.emissive.setHex(0x1d7a5e);
+    er.hiObject.material.emissiveIntensity = 0.65;
+    er.hiObject.material.roughness = 0.2;
+  }
+}
+
+function styleRevolutionGroup(revGroup, kind) {
+  if (revGroup.userData?.body?.material) {
+    const m = revGroup.userData.body.material;
+    m.color.setHex(REV_COLORS[kind] || 0x266bd6);
+    m.roughness = 0.38;
+    m.metalness = 0.12;
+    m.opacity = 0.9;
+  }
+  if (revGroup.userData?.disks) {
+    revGroup.userData.disks.forEach((d) => {
+      if (d.userData.type === 'top') d.material.color.setHex(FACE_COLORS.top);
+      else if (d.userData.type === 'base') d.material.color.setHex(FACE_COLORS.base);
+      d.material.roughness = 0.42;
+      d.material.opacity = 0.92;
+    });
+  }
+  if (revGroup.userData?.edgeRenderer) {
+    styleEdgeRenderer(revGroup.userData.edgeRenderer);
+  }
+}
+
+export function createStageRenderer({ canvas, stageEl, labelEl, pickEl, core }) {
+  const { Geo, Solids, Figs, measure } = core;
+
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setClearColor(0x000000, 0);
+  if ('outputEncoding' in renderer && THREE.sRGBEncoding) {
+    renderer.outputEncoding = THREE.sRGBEncoding;
+  }
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.localClippingEnabled = true;
+
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x080f18, 0.018);
+
+  const camera = new THREE.PerspectiveCamera(42, 1, 0.08, 220);
+  const controls = Geo.OrbitControls(camera, canvas);
+  controls.state.damping = 0.14;
+  controls.state.tRadius = 7.2;
+  controls.state.radius = 7.2;
+  controls.state.tPhi = VIEW_PRESETS.iso.phi;
+  controls.state.phi = VIEW_PRESETS.iso.phi;
+  controls.state.tTheta = VIEW_PRESETS.iso.theta;
+  controls.state.theta = VIEW_PRESETS.iso.theta;
+  controls.state.tTarget.set(0, 0.85, 0);
+  controls.state.target.set(0, 0.85, 0);
+
+  const raycaster = new THREE.Raycaster();
+  const pointer = new THREE.Vector2();
+
+  // 常驻深色科技展台环境
+  const env = new THREE.Group();
+  scene.add(env);
+
+  env.add(new THREE.HemisphereLight(0xdff2ff, 0x0a1624, 0.58));
+
+  const keyLight = new THREE.DirectionalLight(0xffffff, 0.82);
+  keyLight.position.set(5.5, 10, 6.5);
+  keyLight.castShadow = true;
+  keyLight.shadow.mapSize.set(1024, 1024);
+  env.add(keyLight);
+
+  const rimLight = new THREE.DirectionalLight(0x75f4c8, 0.42);
+  rimLight.position.set(-7, 5, -6);
+  env.add(rimLight);
+
+  const fillLight = new THREE.DirectionalLight(0x38bdf8, 0.28);
+  fillLight.position.set(-4.5, 2.5, 6);
+  env.add(fillLight);
+
+  // 展台地面网格与柔和光晕底盘
+  const grid = new THREE.GridHelper(26, 26, 0x24405c, 0x132436);
+  grid.material.transparent = true;
+  grid.material.opacity = 0.55;
+  grid.position.y = -0.012;
+  env.add(grid);
+
+  const floorDisc = new THREE.Mesh(
+    new THREE.CircleGeometry(7.8, 72),
+    new THREE.MeshStandardMaterial({
+      color: 0x060e18,
+      roughness: 1.0,
+      metalness: 0.0,
+      transparent: true,
+      opacity: 0.45
+    })
+  );
+  floorDisc.rotation.x = -Math.PI / 2;
+  floorDisc.position.y = -0.018;
+  floorDisc.receiveShadow = true;
+  env.add(floorDisc);
+
+  const ringGeo = new THREE.RingGeometry(7.72, 7.82, 72);
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: 0x75f4c8,
+    transparent: true,
+    opacity: 0.16,
+    side: THREE.DoubleSide
+  });
+  const floorRing = new THREE.Mesh(ringGeo, ringMat);
+  floorRing.rotation.x = -Math.PI / 2;
+  floorRing.position.y = -0.015;
+  env.add(floorRing);
+
+  // 当前帧内容容器
+  const contentGroup = new THREE.Group();
+  scene.add(contentGroup);
+
+  let builtParts = [];       // [{ spec, sub, geo, solid, er, aux, aux2, vis, center, isRev }]
+  let labelItems = [];       // 顶点或名称标注定义
+  let labelNodes = [];
+  let activeFrame = null;
+  let lastLessonId = null;
+  let autoRotate = true;
+  let labelsVisible = true;
+  let allowSpin = true;
+  let pickedFaceIndex = -1;
+  let onTick = null;
+  let onPickFaceCb = null;
+
+  // 调试钩子（兼容自动化验证）
+  window.__course = {
+    get scene() { return scene; },
+    get camera() { return camera; },
+    get controls() { return controls; },
+    get parts() { return builtParts; },
+    get frame() { return activeFrame; }
+  };
+
+  function clearContent() {
+    while (contentGroup.children.length) {
+      disposeObject(contentGroup.children[contentGroup.children.length - 1]);
+    }
+    builtParts = [];
+    labelItems = [];
+    labelNodes = [];
+    labelEl.innerHTML = '';
+    pickedFaceIndex = -1;
+  }
+
+  function buildPolyPart(part, isMultiNamed) {
+    const geo = part.geo;
+    const sub = new THREE.Group();
+    const pos = part.position || [0, 0, 0];
+    sub.position.set(pos[0] || 0, pos[1] || 0, pos[2] || 0);
+
+    const isCut = part.id === 'cut';
+    const partOpacity = part.opacity == null ? 0.94 : Math.max(0, Math.min(1, part.opacity));
+    const colorMap = isCut
+      ? { base: 0xffa63a, side: 0xff6b35, section: 0xffd166, top: 0xff9f43 }
+      : FACE_COLORS;
+
+    const showDots = !isMultiNamed && !isCut && part.dots !== false && geo.vertices.length <= 24;
+    const solid = Geo.makeSolid(geo, {
+      showDots,
+      colorMap,
+      dotSize: part.dotSize || 0.044,
+      opaque: !(isCut || partOpacity < 0.999),
+      opacity: partOpacity
+    });
+
+    // 优化暗色场景材质高光与淡入淡出透明度
+    solid.userData.faceMeshes.forEach((fm) => {
+      fm.material.roughness = 0.44;
+      fm.material.metalness = 0.08;
+      if (isCut || partOpacity < 0.999) {
+        fm.material.transparent = true;
+        fm.material.opacity = partOpacity;
+        if (isCut) {
+          fm.material.depthWrite = false;
+          fm.renderOrder = 6;
+        }
+      }
+      fm.userData.baseColor = fm.material.color.clone();
+    });
+    if (solid.userData.dots?.material) {
+      solid.userData.dots.material.color.setHex(DOT_COLOR);
+      solid.userData.dots.material.emissive.setHex(0x661e10);
+      solid.userData.dots.material.emissiveIntensity = 0.45;
+      if (partOpacity < 0.999) {
+        solid.userData.dots.material.transparent = true;
+        solid.userData.dots.material.opacity = partOpacity;
+      }
+    }
+    sub.add(solid);
+
+    const maxEdges = Math.max(180, (geo.edges?.length || 24) * 3);
+    const maxDashes = Math.max(900, (geo.edges?.length || 24) * 28);
+    const er = new Geo.EdgeRenderer(maxEdges, maxDashes, 120);
+    styleEdgeRenderer(er);
+    if (isCut) {
+      er.object.material.color.setHex(0xffd6a5);
+      er.object.material.emissive.setHex(0x9a3412);
+      er.dashObject.material.color.setHex(0xfb923c);
+    }
+    if (isCut || partOpacity < 0.999) {
+      [er.object, er.dashObject, er.hiObject].forEach((m) => {
+        m.material.transparent = true;
+        m.material.opacity = partOpacity;
+      });
+    }
+    sub.add(er.object, er.dashObject, er.hiObject);
+
+    const gRad = geoRadius(geo);
+    const auxRadius = Math.max(0.022, Math.min(0.048, gRad * 0.0155));
+    const auxSegs = (part.aux || []).map((s) => ({
+      a: s.a instanceof THREE.Vector3 ? s.a : new THREE.Vector3(s.a.x, s.a.y, s.a.z),
+      b: s.b instanceof THREE.Vector3 ? s.b : new THREE.Vector3(s.b.x, s.b.y, s.b.z)
+    }));
+    const aux2Dashed = buildDashedSegs(
+      part.aux2 || [],
+      Math.max(0.12, gRad * 0.085),
+      Math.max(0.08, gRad * 0.055)
+    );
+
+    const aux = new Geo.AuxRenderer(Math.max(40, auxSegs.length * 2 + 12), AUX_COLOR);
+    const aux2 = new Geo.AuxRenderer(Math.max(80, aux2Dashed.length * 2 + 24), AUX2_COLOR);
+    styleAuxRenderer(aux, AUX_COLOR);
+    styleAuxRenderer(aux2, AUX2_COLOR);
+    sub.add(aux.object, aux2.object);
+
+    if (auxSegs.length) aux.set(auxSegs, auxRadius);
+    if (aux2Dashed.length) aux2.set(aux2Dashed, auxRadius * 0.92);
+
+    contentGroup.add(sub);
+
+    const entry = {
+      spec: part,
+      sub,
+      geo,
+      solid,
+      er,
+      aux,
+      aux2,
+      vis: null,
+      hiEdges: part.hi?.edges ? part.hi.edges.slice() : null,
+      center: geoCenter(geo),
+      opacity: partOpacity,
+      isRev: false
+    };
+
+    applyPartHighlight(entry, part.hi);
+    return entry;
+  }
+
+  function buildRevPart(part) {
+    const rev = part.revolution || { kind: 'cylinder', opts: {} };
+    const revGroup = Solids.revolution(rev.kind, rev.opts || {});
+    styleRevolutionGroup(revGroup, rev.kind);
+    const pos = part.position || [0, 0, 0];
+    revGroup.position.set(pos[0] || 0, pos[1] || 0, pos[2] || 0);
+    contentGroup.add(revGroup);
+    return {
+      spec: part,
+      sub: revGroup,
+      geo: null,
+      solid: revGroup,
+      er: revGroup.userData?.edgeRenderer || null,
+      aux: null,
+      aux2: null,
+      vis: null,
+      hiEdges: null,
+      center: new THREE.Vector3(0, (rev.opts?.h || 1.4) * 0.5, 0),
+      isRev: true
+    };
+  }
+
+  function applyPartHighlight(entry, partHi) {
+    if (entry.isRev || !entry.solid?.userData?.faceMeshes) return;
+    const meshes = entry.solid.userData.faceMeshes;
+    const faceTypes = new Set(partHi?.faces || []);
+    const faceIdx = new Set(partHi?.faceIdx || []);
+    const hiEdgeSet = new Set();
+    (partHi?.edges || []).forEach((t) => hiEdgeSet.add(EDGE_OF_TYPE[t] || t));
+    (partHi?.faces || []).forEach((t) => {
+      if (EDGE_OF_TYPE[t]) hiEdgeSet.add(EDGE_OF_TYPE[t]);
+    });
+
+    meshes.forEach((fm, idx) => {
+      const on = faceTypes.has(fm.userData.type) || faceIdx.has(idx) || idx === pickedFaceIndex;
+      fm.material.color.copy(on ? new THREE.Color(HI_FACE_COLOR) : fm.userData.baseColor);
+      fm.material.emissive.setHex(on ? HI_FACE_EMISSIVE : 0x000000);
+      fm.material.emissiveIntensity = on ? 0.65 : 0;
+    });
+
+    entry.hiEdges = hiEdgeSet.size ? Array.from(hiEdgeSet) : null;
+  }
+
+  function rebuildLabels(frame) {
+    labelItems = [];
+    const kind = frame.kind;
+    const isMultiNamed = ['cover', 'map', 'mixed', 'prismRevolution'].includes(kind);
+
+    // 收集非 cut 主体已有的顶点字母，避免抽离动画部件（如 pyr-q2 的 cut）出现重复 A′/B/C 标注
+    const primaryLabelTexts = new Set();
+    builtParts.forEach((entry) => {
+      if (entry.spec.id === 'cut' || entry.isRev) return;
+      const defs = Array.isArray(entry.spec.labels) && entry.spec.labels.length
+        ? entry.spec.labels
+        : (kind === 'solution' && entry.geo ? autoLabelsForGeo(entry.geo) : []);
+      defs.forEach((l) => { if (l && l.t) primaryLabelTexts.add(l.t); });
+    });
+
+    // 记录已添加的同文本世界坐标标签，避免多部件拼接面（如 prism-q3 的 D/D₁/E/E₁）出现重复标注
+    const seenWorldLabels = [];
+    const hasDuplicateWorldLabel = (text, worldPos) => (
+      seenWorldLabels.some((s) => s.text === text && s.pos.distanceTo(worldPos) < 0.12)
+    );
+
+    builtParts.forEach((entry, pi) => {
+      const part = entry.spec;
+      if (isMultiNamed && part.name) {
+        const box = new THREE.Box3().setFromObject(entry.sub);
+        const topY = isFinite(box.max.y) ? box.max.y : 1.5;
+        const cx = isFinite(box.min.x) ? (box.min.x + box.max.x) / 2 : entry.sub.position.x;
+        const cz = isFinite(box.min.z) ? (box.min.z + box.max.z) / 2 : entry.sub.position.z;
+        labelItems.push({
+          kind: 'solidname',
+          partIdx: pi,
+          world: new THREE.Vector3(cx, topY + 0.46, cz),
+          text: part.name
+        });
+        return;
+      }
+
+      if (entry.isRev || !entry.geo) return;
+      let defs = Array.isArray(part.labels) && part.labels.length ? part.labels : [];
+      if (!defs.length && frame.kind === 'solution') {
+        defs = autoLabelsForGeo(entry.geo);
+      }
+      if (part.id === 'cut' && primaryLabelTexts.size) {
+        defs = defs.filter((l) => l && l.t && !primaryLabelTexts.has(l.t));
+      }
+
+      // 顶点过多时（如 n > 6 的多边形柱）仅保留下底面一圈，避免标签堆叠
+      const limit = (defs.length > 12 && ['prism', 'prismArea', 'prismVol', 'frustumArea', 'frustumVol'].includes(kind))
+        ? Math.floor(defs.length / 2)
+        : defs.length;
+
+      for (let k = 0; k < limit; k++) {
+        const l = defs[k];
+        if (!l || !l.t) continue;
+        if (l.p) {
+          const lp = new THREE.Vector3(l.p[0], l.p[1], l.p[2]);
+          const wp = lp.clone().add(entry.sub.position);
+          if (hasDuplicateWorldLabel(l.t, wp)) continue;
+          seenWorldLabels.push({ text: l.t, pos: wp });
+          labelItems.push({
+            kind: 'vlabel',
+            partIdx: pi,
+            i: l.i,
+            localPoint: lp,
+            text: l.t
+          });
+        } else if (l.i != null && entry.geo.vertices[l.i]) {
+          const wp = entry.geo.vertices[l.i].clone().add(entry.sub.position);
+          if (hasDuplicateWorldLabel(l.t, wp)) continue;
+          seenWorldLabels.push({ text: l.t, pos: wp });
+          labelItems.push({
+            kind: 'vlabel',
+            partIdx: pi,
+            i: l.i,
+            text: l.t
+          });
+        }
+      }
+    });
+
+    paintLabelDOM();
+  }
+
+  function paintLabelDOM() {
+    if (!labelsVisible || !labelItems.length) {
+      labelEl.innerHTML = '';
+      labelNodes = [];
+      return;
+    }
+    labelEl.innerHTML = labelItems.map((item) => {
+      const cls = item.kind === 'solidname' ? 'solidname' : 'vlabel';
+      return `<span class="${cls}">${item.text}</span>`;
+    }).join('');
+    labelNodes = Array.from(labelEl.children);
+  }
+
+  function computeFitCamera(immediate = false) {
+    const w = stageEl.clientWidth || 720;
+    const h = stageEl.clientHeight || 520;
+    if (!builtParts.length) return;
+
+    const box = new THREE.Box3();
+    builtParts.forEach((entry) => {
+      if (entry.geo && entry.geo.vertices.length) {
+        const p = entry.sub.position;
+        entry.geo.vertices.forEach((v) => {
+          box.expandByPoint(new THREE.Vector3(v.x + p.x, v.y + p.y, v.z + p.z));
+        });
+        if (entry.spec.aux) {
+          entry.spec.aux.forEach((s) => {
+            box.expandByPoint(new THREE.Vector3(s.a.x + p.x, s.a.y + p.y, s.a.z + p.z));
+            box.expandByPoint(new THREE.Vector3(s.b.x + p.x, s.b.y + p.y, s.b.z + p.z));
+          });
+        }
+      } else {
+        box.expandByObject(entry.sub);
+      }
+    });
+
+    if (box.isEmpty()) return;
+
+    const center = box.getCenter(new THREE.Vector3());
+    const size = box.getSize(new THREE.Vector3());
+
+    // 在当前视角基下计算屏幕包围框，保证横向多部件（如封面3立体、知识结构6立体）绝不裁边
+    const b = Figs.basis(controls.state.tTheta, controls.state.tPhi);
+    const corners = [
+      new THREE.Vector3(box.min.x, box.min.y, box.min.z),
+      new THREE.Vector3(box.max.x, box.min.y, box.min.z),
+      new THREE.Vector3(box.min.x, box.max.y, box.min.z),
+      new THREE.Vector3(box.max.x, box.max.y, box.min.z),
+      new THREE.Vector3(box.min.x, box.min.y, box.max.z),
+      new THREE.Vector3(box.max.x, box.min.y, box.max.z),
+      new THREE.Vector3(box.min.x, box.max.y, box.max.z),
+      new THREE.Vector3(box.max.x, box.max.y, box.max.z)
+    ];
+
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    corners.forEach((pt) => {
+      const dx = pt.x - center.x, dy = pt.y - center.y, dz = pt.z - center.z;
+      const sx = dx * b.right.x + dy * b.right.y + dz * b.right.z;
+      const sy = dx * b.up.x + dy * b.up.y + dz * b.up.z;
+      if (sx < minX) minX = sx;
+      if (sx > maxX) maxX = sx;
+      if (sy < minY) minY = sy;
+      if (sy > maxY) maxY = sy;
+    });
+
+    const halfW = Math.max(0.4, (maxX - minX) * 0.5);
+    const halfH = Math.max(0.4, (maxY - minY) * 0.5);
+    const depth = Math.max(size.x, size.y, size.z) * 0.5;
+    const fovRad = (camera.fov * Math.PI) / 180;
+    const tanHalf = Math.tan(fovRad / 2);
+    const aspect = Math.max(0.4, w / Math.max(1, h));
+
+    // 窄屏或矮舞台（如手机展开页）为顶部视角切换与底部量测条预留清晰安全区，确保模型底棱与顶点不被遮挡
+    const isCompact = w < 520 || h < 340;
+    const hudReserve = isCompact ? Math.min(h * 0.34, 96) : 0;
+    const usableRatio = isCompact ? Math.max(0.56, (h - hudReserve) / Math.max(1, h)) : 1;
+    const padH = (builtParts.length >= 3 ? 1.44 : 1.54) / usableRatio;
+    const padW = builtParts.length >= 3 ? 1.44 : 1.56;
+    const distH = (halfH * padH) / tanHalf;
+    const distW = (halfW * padW) / (tanHalf * aspect);
+    const radius = Math.max(2.6, Math.min(26, Math.max(distH, distW) + depth * 0.35));
+
+    controls.state.tTarget.copy(center);
+    controls.state.tRadius = radius;
+    if (immediate) {
+      controls.state.target.copy(center);
+      controls.state.radius = radius;
+      controls.state.theta = controls.state.tTheta;
+      controls.state.phi = controls.state.tPhi;
+    }
+  }
+
+  function setDefaultAnglesForFrame(frame) {
+    const kind = frame.kind;
+    const id = frame.lesson?.id;
+    // fru-q4：原视角 0.754rad 几乎沿对角面 AA₁ 方向导致高与侧棱近共线，单独改为 -0.12π 充分展开直角三角形
+    if (id === 'fru-q4') {
+      controls.state.tTheta = -Math.PI * 0.12;
+      controls.state.tPhi = Math.PI * 0.34;
+      return;
+    }
+    const view = frame.lesson?.model?.view;
+    if (kind === 'solution' && Array.isArray(view) && view.length >= 5) {
+      controls.state.tPhi = view[3];
+      controls.state.tTheta = view[4];
+      return;
+    }
+    if (kind === 'cover' || kind === 'map' || kind === 'mixed') {
+      controls.state.tTheta = Math.PI * 0.08;
+      controls.state.tPhi = Math.PI * 0.41;
+      return;
+    }
+    if (kind === 'prismRevolution') {
+      controls.state.tTheta = Math.PI * 0.14;
+      controls.state.tPhi = Math.PI * 0.39;
+      return;
+    }
+    controls.state.tTheta = VIEW_PRESETS.iso.theta;
+    controls.state.tPhi = VIEW_PRESETS.iso.phi;
+  }
+
+  function renderFrame(frame, opts = {}) {
+    activeFrame = frame;
+    const lessonChanged = opts.forceRefit || frame.lesson.id !== lastLessonId;
+    lastLessonId = frame.lesson.id;
+
+    if (lessonChanged) {
+      pickedFaceIndex = -1;
+    }
+
+    clearContent();
+
+    const kind = frame.kind;
+    allowSpin = !['solution', 'quiz', 'frustumCut'].includes(kind);
+    const isMultiNamed = ['cover', 'map', 'mixed', 'prismRevolution'].includes(kind);
+
+    if (kind !== 'quiz' && Array.isArray(frame.parts)) {
+      frame.parts.forEach((part) => {
+        if (part.geo) {
+          builtParts.push(buildPolyPart(part, isMultiNamed));
+        } else if (part.revolution) {
+          builtParts.push(buildRevPart(part));
+        }
+      });
+    }
+
+    rebuildLabels(frame);
+
+    if (lessonChanged) {
+      setDefaultAnglesForFrame(frame);
+      computeFitCamera(true);
+    } else if (opts.refit) {
+      computeFitCamera(false);
+    }
+
+    // 同步执行一次相机、棱线与标签排版渲染，消除首帧 (0,0) 闪现
+    controls.update();
+    updateEdgesAndLabels();
+    renderer.render(scene, camera);
+  }
+
+  function highlightFace3D(faceIndex) {
+    pickedFaceIndex = faceIndex;
+    builtParts.forEach((entry) => applyPartHighlight(entry, entry.spec.hi));
+  }
+
+  function setViewPreset(name) {
+    const preset = VIEW_PRESETS[name] || VIEW_PRESETS.iso;
+    controls.state.tTheta = preset.theta;
+    controls.state.tPhi = preset.phi;
+    computeFitCamera(false);
+  }
+
+  function resetView() {
+    if (activeFrame) {
+      setDefaultAnglesForFrame(activeFrame);
+      computeFitCamera(false);
+    } else {
+      setViewPreset('iso');
+    }
+  }
+
+  function setAutoRotate(on) { autoRotate = !!on; }
+  function setLabelsVisible(on) {
+    labelsVisible = !!on;
+    paintLabelDOM();
+  }
+
+  function resize() {
+    const w = stageEl.clientWidth;
+    const h = stageEl.clientHeight;
+    if (!w || !h) return;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    if (activeFrame && builtParts.length) computeFitCamera(false);
+  }
+
+  // 点击拾取 3D 面
+  controls.onTap = (e) => {
+    if (!builtParts.length) return;
+    const rect = canvas.getBoundingClientRect();
+    pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(pointer, camera);
+
+    const meshes = [];
+    builtParts.forEach((entry, pi) => {
+      if (entry.solid?.userData?.faceMeshes) {
+        entry.solid.userData.faceMeshes.forEach((fm) => {
+          fm.userData._partIdx = pi;
+          meshes.push(fm);
+        });
+      }
+    });
+    if (!meshes.length) return;
+
+    const hits = raycaster.intersectObjects(meshes, false);
+    if (!hits.length) {
+      pickedFaceIndex = -1;
+      builtParts.forEach((entry) => applyPartHighlight(entry, entry.spec.hi));
+      if (pickEl) {
+        clearTimeout(pickEl._t);
+        pickEl.classList.remove('show');
+        pickEl.textContent = '';
+      }
+      if (onPickFaceCb) onPickFaceCb(-1, null);
+      return;
+    }
+
+    const hitMesh = hits[0].object;
+    const pi = hitMesh.userData._partIdx;
+    const entry = builtParts[pi];
+    pickedFaceIndex = hitMesh.userData.faceId;
+    builtParts.forEach((en, idx) => {
+      if (idx === pi) applyPartHighlight(en, en.spec.hi);
+    });
+
+    const typeNames = { base: '下底面', top: '上底面', side: '侧面', section: '截面' };
+    const faceTitle = hitMesh.userData.name || typeNames[hitMesh.userData.type] || '多边形面';
+    let extra = '';
+    if (entry.geo && typeof measure === 'function') {
+      try {
+        const m = measure(entry.geo);
+        if (m && m.area != null) {
+          extra = ` · S=${m.area.toFixed(2)}` + (m.volume != null ? ` · V=${m.volume.toFixed(2)}` : '');
+        }
+      } catch { /* ignore */ }
+    }
+    if (pickEl) {
+      pickEl.textContent = `▸ ${faceTitle}${extra}`;
+      pickEl.classList.add('show');
+      clearTimeout(pickEl._t);
+      pickEl._t = setTimeout(() => pickEl.classList.remove('show'), 2800);
+    }
+    if (onPickFaceCb) onPickFaceCb(pickedFaceIndex, hitMesh.userData);
+  };
+
+  function updateEdgesAndLabels() {
+    const w = stageEl.clientWidth;
+    const h = stageEl.clientHeight;
+    if (!w || !h) return;
+
+    const partDepths = builtParts.map((entry) => {
+      if (entry.isRev || !entry.geo || !entry.solid?.userData?.normals) return null;
+      const normals = entry.solid.userData.normals;
+      const centers = entry.solid.userData.centers;
+      const vis = Geo.computeVisibility(entry.geo, camera, normals, centers, entry.sub.position, entry.vis);
+      entry.vis = vis;
+      const edgeR = builtParts.length >= 3 ? 0.02 : 0.024;
+      entry.er.update(entry.geo.edges, entry.geo.vertices, vis, edgeR, entry.hiEdges);
+
+      // 背面顶点判定 + 隐藏背面顶点红点
+      const cp = camera.position.clone().sub(entry.sub.position);
+      const front = new Set();
+      const back = new Set();
+      entry.geo.faces.forEach((f, fi) => {
+        const n = normals[fi], c = centers[fi];
+        const isFront = (n && c) ? Geo.frontFacing(n, c, cp) > -0.02 : true;
+        f.indices.forEach((vi) => (isFront ? front : back).add(vi));
+      });
+      back.forEach((vi) => { if (front.has(vi)) back.delete(vi); });
+
+      const dots = entry.solid.userData.dots;
+      if (dots) {
+        const mat4 = new THREE.Matrix4();
+        const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+        for (let i = 0; i < entry.geo.vertices.length; i++) {
+          if (back.has(i)) {
+            dots.setMatrixAt(i, zero);
+          } else {
+            const v = entry.geo.vertices[i];
+            mat4.makeTranslation(v.x, v.y, v.z);
+            dots.setMatrixAt(i, mat4);
+          }
+        }
+        dots.instanceMatrix.needsUpdate = true;
+      }
+      return { front, back };
+    });
+
+    if (!labelsVisible || !labelNodes.length) return;
+
+    const isCompact = w < 520;
+    const wpp = (2 * controls.state.radius * Math.tan((camera.fov * Math.PI / 180) / 2)) / Math.max(1, h);
+    const outDist = Math.max(0.14, (isCompact ? 16 : 22) * wpp);
+    const placedVLabels = [];
+
+    // 预投影可见棱线段（用于背面标签避让亮色轮廓棱）
+    const frontSegs = [];
+    builtParts.forEach((entry) => {
+      if (entry.isRev || !entry.geo || !entry.vis) return;
+      const pos = entry.sub.position;
+      entry.geo.edges.forEach((e, ei) => {
+        if (!entry.vis[ei] || e.type === 'ghost') return;
+        const va = entry.geo.vertices[e.a];
+        const vb = entry.geo.vertices[e.b];
+        if (!va || !vb) return;
+        const pa = Geo.project(va.clone().add(pos), camera, w, h);
+        const pb = Geo.project(vb.clone().add(pos), camera, w, h);
+        if (pa.visible && pb.visible) frontSegs.push({ ax: pa.x, ay: pa.y, bx: pb.x, by: pb.y });
+      });
+    });
+
+    labelItems.forEach((item, idx) => {
+      const el = labelNodes[idx];
+      if (!el) return;
+      if (item.kind === 'solidname') {
+        const sp = Geo.project(item.world, camera, w, h);
+        if (!sp.visible) { el.style.display = 'none'; return; }
+        el.style.display = 'block';
+        el.style.transform = `translate(-50%,-50%) translate(${sp.x.toFixed(1)}px,${sp.y.toFixed(1)}px)`;
+        return;
+      }
+
+      const entry = builtParts[item.partIdx];
+      if (!entry || !entry.geo) { el.style.display = 'none'; return; }
+
+      const localV = item.localPoint || entry.geo.vertices[item.i];
+      if (!localV) { el.style.display = 'none'; return; }
+
+      // 优先沿水平径向 + 适度纵向外推，避免上下底面顶点朝内挤压
+      const dir = new THREE.Vector3(
+        localV.x - entry.center.x,
+        (localV.y - entry.center.y) * 0.55,
+        localV.z - entry.center.z
+      );
+      if (dir.lengthSq() < 1e-6) dir.set(0, 1, 0);
+      dir.normalize();
+
+      const worldPos = localV.clone().add(entry.sub.position).addScaledVector(dir, outDist);
+      const sp = Geo.project(worldPos, camera, w, h);
+      if (!sp.visible) { el.style.display = 'none'; return; }
+
+      const pd = partDepths[item.partIdx];
+      const isBack = !!(pd && item.i != null && pd.back.has(item.i));
+      const anchor = Geo.project(localV.clone().add(entry.sub.position), camera, w, h);
+
+      placedVLabels.push({
+        el,
+        entry,
+        isBack,
+        ax: anchor.x,
+        ay: anchor.y,
+        x: sp.x,
+        y: sp.y
+      });
+    });
+
+    // 背面标签避让亮色前景棱线（防止标签直接压在侧棱上）
+    const edgeClear = isCompact ? 13 : 16;
+    for (const lb of placedVLabels) {
+      if (!lb.isBack) continue;
+      for (const sg of frontSegs) {
+        const vx = sg.bx - sg.ax, vy = sg.by - sg.ay;
+        const len2 = vx * vx + vy * vy;
+        if (len2 < 4) continue;
+        const t = Math.max(0.08, Math.min(0.92, ((lb.x - sg.ax) * vx + (lb.y - sg.ay) * vy) / len2));
+        const px = sg.ax + t * vx, py = sg.ay + t * vy;
+        const dx = lb.x - px, dy = lb.y - py;
+        const dist = Math.hypot(dx, dy);
+        if (dist < edgeClear) {
+          const push = edgeClear - dist + 2;
+          if (dist > 0.5) {
+            lb.x += (dx / dist) * push;
+            lb.y += (dy / dist) * push;
+          } else {
+            const len = Math.sqrt(len2);
+            lb.x += (-vy / len) * push;
+            lb.y += (vx / len) * push;
+          }
+        }
+      }
+    }
+
+    // 2D 屏幕空间迭代避让（消除顶面/底面或窄屏标签重叠，同时避开顶/底 HUD 条）
+    const minW = isCompact ? 25 : 32;
+    const minH = isCompact ? 19 : 24;
+    const topSafe = isCompact ? 42 : 22;
+    const botSafe = isCompact ? 44 : 26;
+    const sideSafe = isCompact ? 16 : 22;
+
+    for (let iter = 0; iter < 10; iter++) {
+      let moved = false;
+      for (let i = 0; i < placedVLabels.length; i++) {
+        for (let j = i + 1; j < placedVLabels.length; j++) {
+          const a = placedVLabels[i], b = placedVLabels[j];
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const ox = minW - Math.abs(dx);
+          const oy = minH - Math.abs(dy);
+          if (ox > 0 && oy > 0) {
+            moved = true;
+            if (ox < oy) {
+              const s = dx === 0 ? (i % 2 === 0 ? 1 : -1) : Math.sign(dx);
+              const shift = ox * 0.54;
+              a.x -= s * shift;
+              b.x += s * shift;
+            } else {
+              const s = dy === 0 ? (i % 2 === 0 ? 1 : -1) : Math.sign(dy);
+              const shift = oy * 0.54;
+              a.y -= s * shift;
+              b.y += s * shift;
+            }
+          }
+        }
+      }
+      for (const lb of placedVLabels) {
+        // 限制最大漂移距离，保持标签与对应顶点清晰关联
+        const maxDrift = isCompact ? 30 : 38;
+        const ddx = lb.x - lb.ax, ddy = lb.y - lb.ay;
+        const dd = Math.hypot(ddx, ddy);
+        if (dd > maxDrift) {
+          lb.x = lb.ax + (ddx / dd) * maxDrift;
+          lb.y = lb.ay + (ddy / dd) * maxDrift;
+        }
+        lb.x = Math.max(sideSafe, Math.min(w - sideSafe, lb.x));
+        lb.y = Math.max(topSafe, Math.min(h - botSafe, lb.y));
+      }
+      if (!moved) break;
+    }
+
+    for (const lb of placedVLabels) {
+      lb.el.style.display = 'block';
+      lb.el.style.opacity = lb.entry.opacity != null && lb.entry.opacity < 0.99 ? String(lb.entry.opacity.toFixed(2)) : '';
+      lb.el.style.transform = `translate(-50%,-50%) translate(${lb.x.toFixed(1)}px,${lb.y.toFixed(1)}px)`;
+      lb.el.classList.toggle('back', lb.isBack);
+    }
+  }
+
+  let rafId = 0;
+  let lastT = performance.now();
+  function start() {
+    function loop(now) {
+      rafId = requestAnimationFrame(loop);
+      const dt = Math.min(0.05, (now - lastT) / 1000);
+      lastT = now;
+      if (onTick) onTick(dt);
+      controls.state.autoRotate = autoRotate && allowSpin;
+      controls.update();
+      updateEdgesAndLabels();
+      renderer.render(scene, camera);
+    }
+    rafId = requestAnimationFrame(loop);
+  }
+
+  function setTickCallback(fn) { onTick = fn; }
+  function setPickFaceCallback(fn) { onPickFaceCb = fn; }
+
+  return {
+    start,
+    resize,
+    renderFrame,
+    highlightFace3D,
+    setViewPreset,
+    resetView,
+    setAutoRotate,
+    setLabelsVisible,
+    setTickCallback,
+    setPickFaceCallback,
+    get camera() { return camera; },
+    get controls() { return controls; },
+    get scene() { return scene; }
+  };
+}
