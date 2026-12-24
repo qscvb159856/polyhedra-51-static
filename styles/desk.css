@@ -90,3 +90,13 @@
 #main .rot-ctrl,#main #anim-bar,#main .solstepbar .sbtn{z-index:27;position:relative}#main .rot-ctrl,#main #anim-bar{position:absolute}
 @media(min-width:981px) and (max-width:1150px){#pens button,#modes button,#exportBtn,.bottombar .nav{padding-inline:4px}#pens,#modes{gap:2px}#pens #colors button{width:27px}.bottombar{gap:3px}}
 @media(min-width:981px){#pens #sizes:not([hidden]){right:auto;left:0}body #toast{bottom:125px;pointer-events:none}}
+
+#lens #viewLock{display:grid;place-items:center;touch-action:manipulation}
+#lens:not(.locked) .shackle{display:none}
+#lens.locked{opacity:1;border-color:#ad8046}
+#lens.locked #viewLock{background:#ffca68;color:#081522}
+#lens.locked :disabled,#lens.locked output{opacity:.46;filter:grayscale(1);cursor:default}
+#view-switcher button:disabled,#btn-spin:disabled,#btn-reset:disabled,#rot-toggle:disabled,#rot-range:disabled{opacity:.45}
+@media(max-width:1100px){#main #lens input,#lens input{width:49px}}
+
+#rot-ctrl.view-frozen{display:none!important}

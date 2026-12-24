@@ -270,6 +270,15 @@ export function createStageRenderer({ canvas, stageEl, labelEl, pickEl, core }) 
   let activeFrame = null;
   let lastLessonId = null;
   let autoRotate = true;
+  let viewLocked = false;
+  function setViewLocked(on) {
+    viewLocked = on;
+    if (on) {
+      const s = controls.state;
+      s.tTheta = s.theta; s.tPhi = s.phi;
+      s.tRadius = s.radius; s.tTarget.copy(s.target);
+    }
+  }
   let rotationSpeedDeg = 16; // 统一真实时间角速度（度/秒），与刷新率无关
   let labelsVisible = true;
   let allowSpin = true;
@@ -588,6 +597,7 @@ export function createStageRenderer({ canvas, stageEl, labelEl, pickEl, core }) 
   }
 
   function computeFitCamera(immediate = false) {
+    if(viewLocked)return;
     const w = stageEl.clientWidth || 720;
     const h = stageEl.clientHeight || 520;
     if (!builtParts.length) return;
@@ -1131,7 +1141,7 @@ export function createStageRenderer({ canvas, stageEl, labelEl, pickEl, core }) 
     controls.state.autoRotate = false;
 
     const nowMs = performance.now();
-    const canSpin = autoRotate && allowSpin && rotationSpeedDeg > 0
+    const canSpin = !viewLocked && autoRotate && allowSpin && rotationSpeedDeg > 0
       && !isUserDragging && nowMs >= wheelPauseUntil && !document.hidden;
 
     if (canSpin && rotDt > 0) {
@@ -1189,6 +1199,7 @@ export function createStageRenderer({ canvas, stageEl, labelEl, pickEl, core }) 
     highlightFace3D,
     setViewPreset,
     resetView,
+    setViewLocked,
     setAutoRotate,
     setRotationSpeed,
     getRotationSpeed,

@@ -1,9 +1,9 @@
-import {createDesk} from './desk.js?v=ink52';
+import {createDesk} from './desk.js?v=lock53';
 /* ==========================================================================
    src/main.js — 立体几何 3D 互动课件主入口（全 51 页原生数学排版 + 防泄题联动）
    先加载本地全局 THREE 与本地 KaTeX，再动态导入 core/index.js 与 core/native.js
    ========================================================================== */
-import { createStageRenderer } from './renderer3d.js?v=ink52';
+import { createStageRenderer } from './renderer3d.js?v=lock53';
 import { renderNetPanel, highlightNetFace } from './net2d.js?v=20261223-r1';
 import { createQuizController } from './quiz3d.js?v=20261223-r1';
 import { createUI } from './ui.js?v=20261223-r1';
@@ -402,7 +402,7 @@ async function bootstrap() {
     else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { ui.stepPage(-1); e.preventDefault(); }
     else if (e.key === 'Home') { goPage(ui.firstVisible()); e.preventDefault(); }
     else if (e.key === 'End') { goPage(ui.lastVisible()); e.preventDefault(); }
-    else if (e.key === 'r' || e.key === 'R') { setViewActive('iso'); stage3d.resetView(); }
+    else if (!desk.viewLocked() && (e.key === 'r' || e.key === 'R')) { setViewActive('iso'); stage3d.resetView(); }
   });
 
   // 每帧驱动动画与 Quiz 小画布（rotDt 用于真实时间角速度积分，animDt 用于阻尼与局部过渡平滑）

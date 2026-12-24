@@ -137,12 +137,36 @@ lensBar.id='lens'
 lensBar.innerHTML='<button aria-label="缩小">−</button><input aria-label="图形缩放百分比" type="range" min="30" max="300" value="100"><button aria-label="放大">＋</button><output>100%</output><button title="缩放复位" aria-label="缩放复位">⟲</button>'
 id('hud-topright').append(lensBar)
 const [smaller,magnify,larger,percent,homeLens]=lensBar.children
+
+const lockedViews=new Set()
+const viewLocked=()=>lockedViews.has(page)
+const lockButton=document.createElement('button')
+lockButton.id='viewLock'
+lockButton.type='button'
+lockButton.innerHTML='<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M12 14v3M8 10V7a4 4 0 0 1 8 0"/><path class="shackle" d="M16 7v3"/></svg>'
+lensBar.append(lockButton)
+function syncLock(){
+ const locked=viewLocked()
+ lensBar.classList.toggle('locked',locked)
+ lockButton.title=locked?'解锁视角':'锁定视角'
+ lockButton.setAttribute('aria-label',lockButton.title)
+ lockButton.setAttribute('aria-pressed',String(locked))
+ for(const el of [smaller,magnify,larger,homeLens,...document.querySelectorAll('#btn-spin,#rot-range,#rot-toggle,#rot-mob-pill,#btn-reset,.vsw')])el.disabled=locked
+ stage3d.setViewLocked(locked)
+ id('rot-ctrl')?.classList.toggle('view-frozen',locked)
+}
+lockButton.onclick=()=>{
+ fingers.clear()
+ if(viewLocked())lockedViews.delete(page)
+ else lockedViews.add(page)
+ syncLock()
+}
 function syncCamera(){
  const value=Math.round(100*zoomLab)
  if(percent.textContent!==value+'%'){percent.textContent=value+'%';magnify.value=value}
 }
 function lensMove(z,X=0,Y=0,dx=0,dy=0){
- if(stroke||!plot.clientWidth)return
+ if(viewLocked()||stroke||!plot.clientWidth)return
  const nextZoom=clamp(z,.3,3),r=nextZoom/zoomLab
  panX=clamp(panX*r+(X*(1-r)+dx)/plot.clientWidth,-nextZoom*.48,nextZoom*.48)
  panY=clamp(panY*r+(Y*(1-r)+dy)/plot.clientHeight,-nextZoom*.48,nextZoom*.48)
@@ -151,7 +175,7 @@ function lensMove(z,X=0,Y=0,dx=0,dy=0){
 smaller.onclick=()=>lensMove(zoomLab-.1)
 larger.onclick=()=>lensMove(zoomLab+.1)
 magnify.oninput=()=>lensMove(+magnify.value/100)
-homeLens.onclick=()=>{panX=panY=0;lensMove(1)}
+homeLens.onclick=()=>{if(viewLocked())return;panX=panY=0;lensMove(1)}
 function localPoint(e){
  const r=plot.getBoundingClientRect()
  return {x:e.clientX-r.left-r.width/2,y:e.clientY-r.top-r.height/2}
@@ -189,6 +213,7 @@ function pair(){
 }
 for(const name of ['touchstart','touchmove','touchend'])plot.addEventListener(name,e=>e.stopImmediatePropagation(),{capture:true,passive:true})
 main.addEventListener('pointerdown',e=>{
+ if(viewLocked()){if(e.target===plot){e.preventDefault();e.stopPropagation()}return}
  if(!onGraph(e)||stroke||writing&&!(onlyPen&&e.pointerType==='touch'))return
  if(fingers.size>=2){e.stopPropagation();return}
  const p=position(e)
@@ -200,6 +225,7 @@ main.addEventListener('pointerdown',e=>{
  }
 },true)
 main.addEventListener('pointermove',e=>{
+ if(viewLocked()){if(e.target===plot)e.stopPropagation();return}
  const a=fingers.get(e.pointerId)
  if(!a)return
  const p=position(e),prev=fingers.size===2&&pair()
@@ -229,8 +255,8 @@ function leave(){
  finishInk();fingers.clear()
  pdf.record(page)
  const s=stage3d.controls.state
- saved.set(page,{zoomLab,panX,panY,mode:main.dataset.mode,params:{...state.frame.params},theta:s.theta,phi:s.phi,scroll:content.scrollTop,step:ui.getActiveStepIdx(),all:!!content.querySelector('.sollist.all'),shown:[...content.querySelectorAll('.solstep.revealed')].map(e=>+e.dataset.k)})
- stage3d.camera.clearViewOffset()
+ saved.set(page,{zoomLab,panX,panY,mode:main.dataset.mode,params:{...state.frame.params},theta:s.theta,phi:s.phi,radius:s.radius,target:s.target.clone(),scroll:content.scrollTop,step:ui.getActiveStepIdx(),all:!!content.querySelector('.sollist.all'),shown:[...content.querySelectorAll('.solstep.revealed')].map(e=>+e.dataset.k)})
+ stage3d.setViewLocked(false);stage3d.camera.clearViewOffset()
 }
 function enter(f){
  page=f.lesson.id
@@ -243,16 +269,18 @@ function enter(f){
  return v?state.set(v.params):f
 }
 function restore(){
+ syncLock()
  const v=saved.get(page)
  stage3d.resize()
  if(v){
   const s=stage3d.controls.state
   s.theta=s.tTheta=v.theta;s.phi=s.tPhi=v.phi
+  if(viewLocked()){s.radius=s.tRadius=v.radius;s.target.copy(v.target);s.tTarget.copy(v.target)}
   stage3d.controls.update();content.scrollTop=v.scroll
  }
  draw();repaint()
 }
 new ResizeObserver(()=>{if(page){stage3d.resize();draw();repaint()}}).observe(stage)
 new ResizeObserver(repaint).observe(overlay)
-return {leave,enter,restore,get lens(){return [zoomLab,panX,panY]},get marks(){return hasMarks(inkKey())}}
+return {leave,enter,restore,viewLocked,get lens(){return [zoomLab,panX,panY]},get marks(){return hasMarks(inkKey())}}
 }
