@@ -782,7 +782,7 @@ export function createStageRenderer({ canvas, stageEl, labelEl, pickEl, core }) 
 
   // 点击拾取 3D 面
   controls.onTap = (e) => {
-    if (!builtParts.length) return;
+    if (!builtParts.length || e.target!==canvas || e.shiftKey || e.button===2) return;
     const rect = canvas.getBoundingClientRect();
     pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
     pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
@@ -1131,7 +1131,7 @@ export function createStageRenderer({ canvas, stageEl, labelEl, pickEl, core }) 
     controls.state.autoRotate = false;
 
     const nowMs = performance.now();
-    const canSpin = autoRotate && allowSpin && rotationSpeedDeg > 0
+    const canSpin = !stageEl.dataset.paused && autoRotate && allowSpin && rotationSpeedDeg > 0
       && !isUserDragging && nowMs >= wheelPauseUntil && !document.hidden;
 
     if (canSpin && rotDt > 0) {
@@ -1183,6 +1183,7 @@ export function createStageRenderer({ canvas, stageEl, labelEl, pickEl, core }) 
     start,
     stop,
     stepSimulation,
+    capture(){camera.updateMatrixWorld();updateEdgesAndLabels(0);renderer.render(scene,camera)},
     resize,
     renderFrame,
     highlightFace3D,

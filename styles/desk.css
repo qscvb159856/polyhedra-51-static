@@ -1,0 +1,88 @@
+#pens,#colors{display:flex;gap:3px;align-items:center;flex-wrap:nowrap}
+#pens{padding:3px;background:#091421;border-radius:13px;border:1px solid #33495c}
+#pens button{touch-action:manipulation;min-height:40px;padding:0 .64em;border-color:transparent;background:transparent}
+#pens .on{background:#183e3c;border-color:#5db89f}
+#pens #rub.on{color:#ff97a9;background:#422636;border-color:#fb7185}
+#colors button{width:40px;display:grid;place-items:center;padding:0}
+#colors button:before{content:'';width:20px;height:20px;border-radius:50%;background:var(--tone)}
+#colors button[aria-pressed=true]:before{box-shadow:0 0 0 3px #091421,0 0 0 5px var(--tone)}
+#overlay,#paper,#pens{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;touch-action:none}
+#nib{position:absolute;pointer-events:none;z-index:6;transform:translate(-50%,-50%);width:24px;height:24px;border-radius:50%;background:#ffffff24;border:1.5px solid white;box-shadow:0 0 0 1px #122335}
+#sizes:not([hidden]){display:flex;gap:2px}
+#sizes button{min-width:37px;padding-inline:.2em}
+#sizes [aria-pressed=true],#penOnly[aria-pressed=true]{background:#143c39;color:#75f4c8;border-color:#53bb9e}
+#pens button{padding-inline:.48em}
+#lens{position:absolute;right:8px;top:8px;z-index:8;display:flex;align-items:center;border-radius:24px;background:#081522ec;border:1px solid #4d758a;opacity:.67;gap:2px;padding:2px 4px;cursor:default;transition:opacity .18s}
+#lens:hover,#lens:focus-within,#lens:active{opacity:1}
+#lens button{font:600 17px sans-serif;color:#acf5de;background:none;border:none;padding:0;width:32px;height:32px;border-radius:50%}
+#lens button:hover{background:#28455a}
+#lens input{width:clamp(56px,6vw,100px);accent-color:#75f4c8;padding:0;height:25px;margin:0;touch-action:none}
+#lens output{font:14px monospace;color:white;width:4ch;text-align:right}
+#main{position:relative;isolation:isolate}
+#overlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:24}
+#nib{z-index:25}
+#paper,#slate{display:none;touch-action:none;background:radial-gradient(#3b566b 1px,transparent 1.1px) center/23px 23px,#0b1624;cursor:crosshair}
+#main:not([data-mode=guide]) #content{flex:0 1 auto;max-height:68%;padding-bottom:10px}
+#main:not([data-mode=guide]) #paper{display:block;flex:1;min-height:60px;margin:0 12px 10px;border-radius:12px}
+#main:not([data-mode=guide]) :is(.steps-head,.sollist,.sbtn.toggle,.q-feedback,.steps-sub,.sbtn.play){display:none!important}
+#main:not([data-mode=guide]) .steps-card{padding:0;margin-top:6px;background:none;border:0}
+#main[data-mode=black] #stagewrap{display:flex}
+#main[data-mode=black] #stagewrap>:not(#slate){visibility:hidden;pointer-events:none}
+#main[data-mode=black] #slate{display:block;position:absolute;inset:0}
+#main.wide[data-mode=black] #panel{flex:0 0 49%;width:49%}
+#main.wide[data-mode=black] #splitter{display:block}
+#main #lens{position:static;order:1;pointer-events:auto;z-index:auto}
+#main #hud-topright{z-index:26;pointer-events:none}
+#main #view-switcher{pointer-events:auto}
+#main .stage.nostage #lens{display:none}
+#main .stage{container-type:inline-size}
+#main .stagehint{max-width:45%;font-size:11px}
+#main .hud-telemetry{max-width:min(45%,255px);min-width:0}
+@container (max-width:540px){
+ #main .hud-topright{right:6px;top:7px;gap:5px}
+ #main .hud-telemetry{top:7px;left:6px;padding:6px;max-width:calc(100% - 207px)}
+ #main .hud-tele-grid{gap:3px 6px}
+ #main .hud-telemetry *{font-size:11px}
+ #main .vsw{padding:5px 7px;font-size:12px}
+ #main #lens input{width:54px}
+ #main #lens button{width:29px;height:29px}
+ #main .stagekind{display:none}
+ #main .stagehint{display:none}
+}
+@container (max-width:375px){#main .hud-telemetry{top:96px;max-width:135px}}
+#modes,#pens,.bottombar{display:flex;align-items:center;gap:4px;white-space:nowrap;flex-wrap:nowrap}
+.bottombar{gap:clamp(4px,.7vw,13px);padding:0 10px;min-height:55px}
+#modes,#pens{position:relative;padding:3px;border-radius:13px;border:1px solid #31475b;background:#091421}
+#modes button,#pens button,#exportBtn,#pdfBox button{border-radius:9px;color:#d2e2f2;background:transparent;border:1px solid transparent;font:500 14px/1.1 "Microsoft YaHei",sans-serif;min-height:34px;padding:0 9px;cursor:pointer}
+#modes [aria-pressed=true],#pens button.on,#pdfBox .on{color:#7ef1d1;background:#143b3b;border-color:#50ac9b}
+#pens #colors button{width:33px;padding:0}
+#pens #colors button:before{width:17px;height:17px}
+#pens button:disabled{opacity:.42}
+#pens #sizes{position:absolute;bottom:calc(100% + 7px);right:22%;background:#102335;border:1px solid #426079;border-radius:12px;padding:5px}
+#pens [aria-pressed=true]:not(#colors button){color:#84f9d0;background:#18403f;border-color:#46a495}
+#exportBtn,#pdfBox button{border-color:#416075;color:#a6f7e1}
+#pdfBox{color:#eaf5ff;background:#0d1c2c;border:1px solid #476780;border-radius:18px;padding:24px;width:min(480px,92vw);margin:auto;line-height:1.65}
+#pdfBox::backdrop{background:#030913bb}
+#pdfBox label{display:block;margin:10px 0}
+#pdfBox p{font-size:14px;color:#a7bdcf;margin:9px 0}
+#pdfBox nav{display:flex;justify-content:flex-end;gap:7px;margin-top:12px}
+#pdfBox input{accent-color:#71efc6;margin-right:7px}
+#prints{display:none}
+@media(max-width:1280px){
+ .bottombar{gap:5px;padding-inline:6px}
+ #modes button,#pens button,#exportBtn,.bottombar .nav{font-size:13px;padding-inline:6px;min-width:0}
+ #pens #colors button{width:29px}
+ .bottombar .progress{min-width:20px}
+ .bottombar .pagenum{min-width:0;font-size:13px}
+}
+@media(max-width:980px){body .bottombar{flex-wrap:wrap;height:auto;padding:4px;justify-content:center}#pens{order:10}#pens #sizes{right:2%}}
+@media(max-width:540px){#modes button,#pens button,#exportBtn,.bottombar .nav{padding-inline:3px;font-size:11px}#pens #colors button{width:23px}#pens #colors button:before{width:13px;height:13px}#pens,#modes,#colors{gap:1px}body .bottombar .progress{display:none}}
+@media print{
+ @page{size:landscape;margin:0}
+ html,body{display:block!important;height:auto!important;overflow:visible!important;margin:0!important}
+ body>*:not(#prints){display:none!important}
+ #prints{display:block}
+ #prints img{display:block;width:100vw;height:100vh;object-fit:contain;break-inside:avoid}
+ #prints img+img{break-before:page}
+}
+#main .paperCopy .solstep.revealed .ssbody{display:block!important}#main .paperCopy .steps-card{padding:4px;margin-top:4px}#main .paperCopy .solstep{padding:6px;margin:4px 0}#main .paperCopy .sollist{gap:4px}

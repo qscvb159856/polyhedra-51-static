@@ -8,7 +8,7 @@
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="vendor/katex/katex.min.css?v=20261223-r1" />
   <link rel="stylesheet" href="styles/theme.css?v=20261223-r1" />
-</head>
+<link rel="stylesheet" href="styles/desk.css?v=desk51"></head>
 <body>
   <header class="topbar" role="banner">
     <div class="brand">
@@ -78,13 +78,13 @@
           <h2 id="ltitle">空间几何体中的多面体</h2>
           <p id="lsubtitle" class="sub"></p>
         </div>
-        <div class="panelbody" id="content"></div>
+        <div class="panelbody" id="content"></div><div id="paper"></div>
       </section>
 
       <div class="splitter" id="splitter" title="拖动调整正文宽度 · 双击恢复默认" role="separator" aria-orientation="vertical"></div>
 
       <section class="stagewrap" id="stagewrap">
-        <div class="stage" id="stage">
+        <div id="slate"></div><div class="stage" id="stage">
           <canvas id="gl"></canvas>
           <div id="labels" class="labels"></div>
 
@@ -128,7 +128,7 @@
         <div class="netpanel" id="netbox"></div>
         <div class="quizpanel" id="quizbox"></div>
       </section>
-    </main>
+    <canvas id="overlay"></canvas><i id="nib" hidden></i></main>
   </div>
 
   <div class="dirmask" id="dirmask"></div>
@@ -136,17 +136,23 @@
 
   <footer class="bottombar" role="contentinfo">
     <button class="nav" id="btn-prev" type="button">‹ 上一页</button>
-    <div class="progress" id="progress-track" title="点击快速跳转进度">
+    <div id="modes"><button data-mode="guide">内置板书</button><button data-mode="black">自由黑板</button><button data-mode="note">自由批注</button></div><nav id="pens" aria-label="手写工具"><button id="pencil">画笔</button><div id="colors"></div><button id="rub">橡皮</button><div id="sizes" hidden><button data-size="18">小</button><button data-size="36">中</button><button data-size="64">大</button></div><button id="penOnly" title="仅手写笔和鼠标可书写">仅笔</button><button id="undoInk">撤销</button><button id="wipe">清笔迹</button></nav><button id="exportBtn">导出 PDF</button><div class="progress" id="progress-track" title="点击快速跳转进度">
       <div class="progressbar" id="progressbar"></div>
     </div>
     <span class="pagenum" id="pagenum">1 / 51</span>
     <button class="nav primary" id="btn-next" type="button">下一页 ›</button>
-  </footer>
+  </footer><dialog id="pdfBox"><h2>导出课堂板书</h2>
+<p id="scopeInfo"></p><label><input type="radio" name="scope" value="used" checked>本次有板书的页</label>
+<label><input type="radio" name="scope" value="single">仅当前页</label>
+<label><input type="checkbox" id="withSteps" checked>包含已展开的解析步骤</label>
+<p>保留题干、选项、图形和笔迹，隐藏工具栏与判题结果。<br>按当前视角生成深色横版 PDF。iPad 可点开文件后分享保存。</p><p id="pdfStatus" role="status"></p><a hidden id="pdfLink" target="_blank" style="color:#75f4c8">打开 PDF ↗</a>
+<nav><button>取消</button><button id="fallback">备用打印</button><button id="printAction" class="on">下载 PDF</button></nav></dialog><div id="prints"></div>
+
 
   <!-- 先加载本地 Three.js（r150）与本地 KaTeX，再动态加载 core/index.js 与 core/native.js -->
   <script src="vendor/three.min.js?v=20261223-r1"></script>
   <script src="vendor/katex/katex.min.js?v=20261223-r1"></script>
   <script src="vendor/katex/auto-render.min.js?v=20261223-r1"></script>
-  <script type="module" src="src/main.js?v=20261223-r1"></script>
+  <script type="module" src="src/main.js?v=desk51"></script>
 </body>
 </html>
