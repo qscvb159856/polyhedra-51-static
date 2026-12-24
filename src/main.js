@@ -1,9 +1,9 @@
-import {createDesk} from './desk.js?v=lock53';
+import {createDesk} from './desk.js?v=ex55';
 /* ==========================================================================
    src/main.js — 立体几何 3D 互动课件主入口（全 51 页原生数学排版 + 防泄题联动）
    先加载本地全局 THREE 与本地 KaTeX，再动态导入 core/index.js 与 core/native.js
    ========================================================================== */
-import { createStageRenderer } from './renderer3d.js?v=lock53';
+import { createStageRenderer } from './renderer3d.js?v=ex55';
 import { renderNetPanel, highlightNetFace } from './net2d.js?v=20261223-r1';
 import { createQuizController } from './quiz3d.js?v=20261223-r1';
 import { createUI } from './ui.js?v=20261223-r1';
@@ -15,7 +15,7 @@ async function bootstrap() {
   }
 
   const [core, nativeData] = await Promise.all([
-    import('../core/index.js?v=20261223-r1'),
+    import('../core/index.js?v=ex55'),
     import('../core/native.js?v=20261223-r1')
   ]);
   const { LESSONS, createState, measure } = core;
@@ -111,7 +111,7 @@ async function bootstrap() {
   function startCutAwayAnim(dur = 1.9) {
     cutAnim = { mode: 'cutAway', playing: true, t: 0, dur, progress: 0 };
     const f = state.set({ progress: 0 });
-    stage3d.renderFrame(f);
+    stage3d.renderFrame(f);syncExample(f);
     ui.updateTelemetry(f, { hideNumbers: shouldHideNumbers() });
     syncAnimBar();
   }
@@ -172,7 +172,7 @@ async function bootstrap() {
       renderNetPanel(netBox, frame.net, (face3d) => stage3d.highlightFace3D(face3d));
     }
 
-    ui.syncSliders(frame);
+    syncExample(frame);ui.syncSliders(frame);
     ui.updateFormulas(frame);
     ui.updateTelemetry(frame, { hideNumbers: shouldHideNumbers() });
     rotCtrl.setContext({
@@ -285,6 +285,73 @@ async function bootstrap() {
     }
   });
 
+  let dragging=null
+  function syncExample(f){
+    const e=f.demo,el=document.getElementById('example55')
+    if(!el||!e)return
+    const val=f.params.demo,cut=f.lesson.id==='fru-def'
+    el.classList.toggle('invalid',!e.valid)
+    const range=el.querySelector('input')
+    range.max=e.limit;range.value=val
+    el.querySelector('output').textContent=val+(cut?'°':'%')
+    el.querySelector('#exMsg').textContent=e.msg
+    el.querySelector('#oppose').setAttribute('aria-pressed',String(!e.valid))
+    el.querySelector('#normal').setAttribute('aria-pressed',String(e.valid))
+  }
+  function modify(value){
+    if(cutAnim){cutAnim.playing=false;syncAnimBar()}
+    const f=state.set({demo:value})
+    applyFrame(f,{refit:false})
+  }
+  function mountExample(f){
+    dragging=null;delete stageEl.dataset.editing
+    if(!f.demo)return
+    const panel=document.createElement('div')
+    panel.id='example55'
+    const cut=f.lesson.id==='fru-def',text=({'prism-def':'上底宽度变化','pyr-reg':'拖动锥顶 P · 偏移','fru-prop':'拖动上底顶点 · 宽度变化','fru-def':'截面倾角'})[f.lesson.id]
+    panel.innerHTML='<div><button id="normal">正例</button><button id="oppose">反例</button><span>'+text+'</span></div><label><input aria-label="'+text+'" type="range" min="'+(cut?0:-100)+'" step="1"><output></output></label><div id="exMsg"></div>'
+    const parent=document.getElementById('content')
+    parent.prepend(panel)
+    panel.querySelector('#normal').onclick=()=>modify(0)
+    panel.querySelector('#oppose').onclick=()=>modify(cut?Math.min(24,state.frame.demo.limit):65)
+    panel.querySelector('input').oninput=e=>modify(+e.target.value)
+    syncExample(f)
+  }
+  function projected(v){
+    const r=canvas.getBoundingClientRect(),p=v.clone().project(stage3d.camera)
+    return [r.left+(1+p.x)*r.width/2,r.top+(1-p.y)*r.height/2]
+  }
+  const target=document.getElementById('stage')
+  target.addEventListener('pointerdown',e=>{
+    const f=state.frame,h=f.demo?.handle
+    if(h==null||e.target!==canvas||desk.viewLocked()||e.button!==0||e.shiftKey||!e.isPrimary)return
+    const pyr=f.lesson.id==='pyr-reg',vs=f.parts[0].geo.vertices
+    let pick=null
+    for(let i=h;i<vs.length;i++){
+      const [x,y]=projected(vs[i]),dist=Math.hypot(x-e.clientX,y-e.clientY)
+      if(dist<28&&(!pick||dist<pick.dist))pick={dist,i,x,y}
+    }
+    if(!pick)return
+    const a=vs[pick.i].clone(),r=pyr?.78:.092*vs[pick.i-4].x
+    a.x+=r;const [endX,endY]=projected(a)
+    let dx=endX-pick.x,dy=endY-pick.y
+    if(Math.hypot(dx,dy)<12){dx=70*Math.sign(r);dy=0}
+    stageEl.dataset.editing='1';dragging={id:e.pointerId,x:e.clientX,y:e.clientY,dx,dy,val:f.params.demo}
+    e.stopPropagation();e.preventDefault();canvas.setPointerCapture(e.pointerId)
+  },true)
+  target.addEventListener('pointermove',e=>{
+    const a=dragging
+    if(!a||e.pointerId!==a.id)return
+    e.stopPropagation()
+    if(desk.viewLocked())return
+    let val=Math.round(a.val+100*((e.clientX-a.x)*a.dx+(e.clientY-a.y)*a.dy)/(a.dx*a.dx+a.dy*a.dy))
+    if(Math.abs(val)<4)val=0
+    if(val!==state.frame.params.demo)modify(val)
+  },true)
+  for(const ev of ['pointerup','pointercancel','lostpointercapture'])target.addEventListener(ev,e=>{
+    if(dragging?.id===e.pointerId){dragging=null;delete stageEl.dataset.editing;e.stopPropagation()}
+  },true)
+
   function goPage(ref) {
     desk.leave();
     clearAnims();
@@ -303,12 +370,12 @@ async function bootstrap() {
       f = state.set({ stage: startStage });
     }
 
-    f=desk.enter(f);
+    f=desk.enter(f);mountExample(f);
     applyFrame(f, { forceRefit: true });
     desk.restore();
 
     if (f.kind === 'frustumCut') {
-      startFrustumCutAnim(true);
+      startFrustumCutAnim(true);if(f.params.demo||desk.viewLocked()){cutAnim.playing=false;cutAnim.progress=f.params.progress;syncAnimBar()}
     }
 
     requestAnimationFrame(() => stage3d.resize());
@@ -338,7 +405,7 @@ async function bootstrap() {
       cutAnim.t = p * cutAnim.dur;
     }
     const f = state.set({ progress: p });
-    stage3d.renderFrame(f);
+    stage3d.renderFrame(f);syncExample(f);
     ui.updateTelemetry(f, { hideNumbers: shouldHideNumbers() });
     syncAnimBar();
   });
@@ -351,7 +418,7 @@ async function bootstrap() {
       cutAnim.progress = 0;
       cutAnim.playing = true;
       const f = state.set({ progress: 0 });
-      stage3d.renderFrame(f);
+      stage3d.renderFrame(f);syncExample(f);
       ui.updateTelemetry(f, { hideNumbers: shouldHideNumbers() });
       syncAnimBar();
     } else {
@@ -418,7 +485,7 @@ async function bootstrap() {
         const p = (Math.sin(cutAnim.t * 0.35) + 1) / 2;
         cutAnim.progress = p;
         const f = state.set({ progress: p });
-        stage3d.renderFrame(f);
+        stage3d.renderFrame(f);syncExample(f);
         ui.updateTelemetry(f, { hideNumbers: shouldHideNumbers() });
         syncAnimBar();
       } else if (cutAnim.mode === 'cutAway') {
@@ -426,7 +493,7 @@ async function bootstrap() {
         const p = Math.min(1, cutAnim.t / cutAnim.dur);
         cutAnim.progress = p;
         const f = state.set({ progress: p });
-        stage3d.renderFrame(f);
+        stage3d.renderFrame(f);syncExample(f);
         ui.updateTelemetry(f, { hideNumbers: shouldHideNumbers() });
         if (p >= 1) {
           cutAnim.playing = false;

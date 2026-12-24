@@ -1,4 +1,4 @@
-import {handout} from './handout.js?v=ink52'
+import {handout} from './handout.js?v=ex55'
 export function createDesk({stage3d,quiz,state,ui,LESSONS}){
 const id=v=>document.getElementById(v)
 const [main,stage,plot,overlay,paper,slate,nib,pencil,rub,penOnly,sizes,colors,undoInk,modes,content]=
@@ -246,7 +246,7 @@ function setMode(mode,remember=true){
  if(remember){finishInk();pdf.record(page)}
  freeMode=mode==='black';main.dataset.mode=mode
  for(const b of modes.children)b.setAttribute('aria-pressed',b.dataset.mode===mode)
- toggleInk(false)
+ toggleInk(mode==='note'&&(remember||saved.get(page)?.inkActive!==false))
  if(remember){stage3d.resize();draw();repaint()}
 }
 for(const b of modes.children)b.onclick=()=>setMode(b.dataset.mode)
@@ -255,7 +255,7 @@ function leave(){
  finishInk();fingers.clear()
  pdf.record(page)
  const s=stage3d.controls.state
- saved.set(page,{zoomLab,panX,panY,mode:main.dataset.mode,params:{...state.frame.params},theta:s.theta,phi:s.phi,radius:s.radius,target:s.target.clone(),scroll:content.scrollTop,step:ui.getActiveStepIdx(),all:!!content.querySelector('.sollist.all'),shown:[...content.querySelectorAll('.solstep.revealed')].map(e=>+e.dataset.k)})
+ saved.set(page,{inkActive:writing,zoomLab,panX,panY,mode:main.dataset.mode,params:{...state.frame.params},theta:s.theta,phi:s.phi,radius:s.radius,target:s.target.clone(),scroll:content.scrollTop,step:ui.getActiveStepIdx(),all:!!content.querySelector('.sollist.all'),shown:[...content.querySelectorAll('.solstep.revealed')].map(e=>+e.dataset.k)})
  stage3d.setViewLocked(false);stage3d.camera.clearViewOffset()
 }
 function enter(f){

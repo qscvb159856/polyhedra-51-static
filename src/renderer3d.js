@@ -367,6 +367,7 @@ export function createStageRenderer({ canvas, stageEl, labelEl, pickEl, core }) 
         fm.material.depthWrite = true;
         fm.renderOrder = 1;
       }
+      if(part.tint&&fm.userData.type==='top')fm.material.color.setHex(part.tint)
       fm.userData.baseColor = fm.material.color.clone();
     });
     if (solid.userData.dots) {
@@ -390,6 +391,7 @@ export function createStageRenderer({ canvas, stageEl, labelEl, pickEl, core }) 
     const maxDashes = Math.max(900, (geo.edges?.length || 24) * 28);
     const er = new Geo.EdgeRenderer(maxEdges, maxDashes, 120);
     styleEdgeRenderer(er);
+    if(part.tint){er.object.material.color.setHex(part.tint);er.dashObject.material.color.setHex(part.tint);er.hiObject.material.color.setHex(part.tint)}
     if (isCut) {
       er.object.material.color.setHex(0xffd6a5);
       er.object.material.emissive.setHex(0x9a3412);
@@ -492,7 +494,7 @@ export function createStageRenderer({ canvas, stageEl, labelEl, pickEl, core }) 
 
     meshes.forEach((fm, idx) => {
       const on = faceTypes.has(fm.userData.type) || faceIdx.has(idx) || idx === pickedFaceIndex;
-      fm.material.color.copy(on ? new THREE.Color(HI_FACE_COLOR) : fm.userData.baseColor);
+      fm.material.color.copy(on ? new THREE.Color(entry.spec.tint??HI_FACE_COLOR) : fm.userData.baseColor);
       fm.material.emissive.setHex(on ? HI_FACE_EMISSIVE : 0x000000);
       fm.material.emissiveIntensity = on ? 0.65 : 0;
     });
@@ -1141,7 +1143,7 @@ export function createStageRenderer({ canvas, stageEl, labelEl, pickEl, core }) 
     controls.state.autoRotate = false;
 
     const nowMs = performance.now();
-    const canSpin = !viewLocked && autoRotate && allowSpin && rotationSpeedDeg > 0
+    const canSpin = !stageEl.dataset.editing && !viewLocked && autoRotate && allowSpin && rotationSpeedDeg > 0
       && !isUserDragging && nowMs >= wheelPauseUntil && !document.hidden;
 
     if (canSpin && rotDt > 0) {

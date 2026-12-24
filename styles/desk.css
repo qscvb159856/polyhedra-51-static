@@ -105,3 +105,12 @@
 html,body,main,#main,#content,#sheet,#board,#sidebar,dialog,button,[role="button"],a,select,label,input,#pens,#lens,header,footer,nav,.anim-bar,#tools,#view-switcher{touch-action:manipulation}
 button,[role="button"],header,footer,nav,#pens,#lens,#tools,#view-switcher,.anim-bar,.rot-ctrl{-webkit-user-select:none;user-select:none}
 #overlay,#paper,#slate,#ink,#gl,#plot{touch-action:none}
+
+#example55{--accent:#75f4c8;display:grid;gap:9px;padding:12px 14px;margin:0 0 12px;background:#102532;border:1px solid #345565;border-radius:13px;font-size:14px;line-height:1.55}
+#example55.invalid{--accent:#fb8296;background:#281e2d;border-color:#60364a}
+#example55>div:first-child,#example55 label{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#example55 button{background:#101e2d;color:#daeaff;border-radius:8px;border:1px solid #466073;padding:7px 12px;cursor:pointer;font:inherit}
+#example55 button[aria-pressed=true]{background:var(--accent);color:#05131a;font-weight:700}
+#example55 input{min-width:70px;flex:1;accent-color:var(--accent);touch-action:none}
+#example55 output,#exMsg{color:var(--accent)}
+#example55 output{min-width:46px;text-align:right}

@@ -204,6 +204,56 @@ export function scene(ref,raw={}){
   }
   const hi=lesson.props?.[p.prop]?.hi
   if(hi)item.hi={faces:hi.filter(t=>t!=='lateral'),edges:hi.filter(t=>t==='lateral')}
+  // Keep the original lesson indices and topology while varying one condition.
+  const id=lesson.id
+  if(['prism-def','pyr-reg','fru-prop','fru-def'].includes(id)){
+    const v=geo.vertices,point=(x,y,z)=>new THREE.Vector3(x,y,z)
+    const cut=id==='fru-def',py=id==='pyr-reg',pr=id==='prism-def'
+    const limit=cut?Math.floor(Math.atan(.95*(.4+1.2*p.progress)/1.15)*180/Math.PI):100
+    const d=p.demo=clamp(raw.demo,cut?0:-100,limit,0),q=d/100
+    const valid=d===0
+    item.tint=valid?0x75f4c8:0xfb7185
+    let msg,handle
+    if(cut){
+      const h=.4+1.2*p.progress,m=Math.tan(d*Math.PI/180)
+      for(let i=0;i<4;i++){
+        const a=v[i],u=(2.6-h)/(2.6+m*a.x)
+        v[i+4].set(u*a.x,2.6*(1-u),u*a.z)
+      }
+      if(!valid){frame.values={};item.aux2.push({a:point(-1.1,h,0),b:point(1.1,h,0)})}
+      msg=valid?'截面平行于底面，截得棱台。':'截面倾斜，侧棱虽共顶，但不能得到棱台。'
+    }else if(py){
+      handle=v.length-1
+      const a=v[handle],foot=point(.78*q,0,0)
+      a.x=foot.x;item.aux2=[{a,b:foot}]
+      if(!valid){item.aux2.push({a:foot,b:point(0,0,0)});item.labels.push({p:foot.toArray(),t:'H'})}
+      item.opacity=.67
+      msg=valid?'顶点投影与底面中心重合，是正棱锥。':'垂足 H 偏离中心 O，底面虽正，仍不是正棱锥。'
+    }else if(pr){
+      for(let i=4;i<8;i++)v[i].x*=1-.55*q
+      msg=valid?'所有侧棱平行，符合棱柱定义。':'两底仍平行，但侧棱方向不同，不是棱柱。'
+    }else{
+      // A rectangular top with unequal x/z scale keeps every lateral face planar.
+      item.aux=[];item.labels=item.labels.filter(l=>l.t!=='P');const h=1.5,k=.62/1.1,xScale=k+.092*q
+      const original=Geo.frustum({n:4,rBottom:1.1,rTop:.62,h,phase:Math.PI/4})
+      const ax=h/(1-xScale),az=h/(1-k),cap=Math.max(ax,az)+.08
+      handle=4
+      for(let i=0;i<4;i++){
+        const a=v[i].copy(original.vertices[i]),b=v[i+4].set(a.x*xScale,h,a.z*k)
+        item.aux.push({a:b,b:a.clone().lerp(b,cap/h)})
+      }
+      for(const y of valid?[az]:[az,ax]){
+        const X=v[0].x*(1-y/ax),Z=v[0].z*(1-y/az)
+        const left=point(-X,y,-Z),right=point(X,y,Z)
+        if(!valid)item.aux2.push({a:left,b:right})
+        item.labels.push({p:right.toArray(),t:valid?'P':y===az?'Q':'P'})
+      }
+      msg=valid?'两方向等比缩小，侧棱延长线共点。':'两方向缩比不同，延长线分组相交，不共点。'
+    }
+    frame.demo={limit,valid,msg,handle}
+  }
+
+
   return frame
 }
 

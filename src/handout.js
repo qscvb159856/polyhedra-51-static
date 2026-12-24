@@ -28,7 +28,7 @@ function capture(page){
   const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT),range=document.createRange()
   for(let node;node=walker.nextNode();){
    const el=node.parentElement
-   if(!node.data.trim()||el.closest('svg,[hidden],.solstep:not(.revealed),.step-lock,.steps-head,.solstepbar,.q-feedback,.q-actions,.opt-mark,.btn-origin,.sliders,.qbtns,.qtip,.quizscore,.nethint,.rot-ctrl,.eval-actions,#lens,.katex-mathml'))continue
+   if(!node.data.trim()||el.closest('svg,[hidden],.solstep:not(.revealed),.step-lock,.steps-head,.solstepbar,.q-feedback,.q-actions,.opt-mark,.btn-origin,.sliders,.qbtns,.qtip,.quizscore,.nethint,.rot-ctrl,.eval-actions,#lens,#example55 button,.katex-mathml'))continue
    optional=!!el.closest(".steps-card");const s=getComputedStyle(el)
    if(!el.getClientRects().length||s.visibility==='hidden'||el.closest('.steps-card')&&!includeSteps)continue
    range.selectNodeContents(node)
