@@ -86,3 +86,7 @@
  #prints img+img{break-before:page}
 }
 #main .paperCopy .solstep.revealed .ssbody{display:block!important}#main .paperCopy .steps-card{padding:4px;margin-top:4px}#main .paperCopy .solstep{padding:6px;margin:4px 0}#main .paperCopy .sollist{gap:4px}
+
+#main .rot-ctrl,#main #anim-bar,#main .solstepbar .sbtn{z-index:27;position:relative}#main .rot-ctrl,#main #anim-bar{position:absolute}
+@media(min-width:981px) and (max-width:1150px){#pens button,#modes button,#exportBtn,.bottombar .nav{padding-inline:4px}#pens,#modes{gap:2px}#pens #colors button{width:27px}.bottombar{gap:3px}}
+@media(min-width:981px){#pens #sizes:not([hidden]){right:auto;left:0}body #toast{bottom:125px;pointer-events:none}}

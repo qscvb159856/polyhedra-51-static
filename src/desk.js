@@ -1,5 +1,5 @@
-import {handout} from './handout.js?v=desk51'
-export function createDesk({stage3d,quiz,state,ui,LESSONS,pause}){
+import {handout} from './handout.js?v=ink52'
+export function createDesk({stage3d,quiz,state,ui,LESSONS}){
 const id=v=>document.getElementById(v)
 const [main,stage,plot,overlay,paper,slate,nib,pencil,rub,penOnly,sizes,colors,undoInk,modes,content]=
  'main stage gl overlay paper slate nib pencil rub penOnly sizes colors undoInk modes content'.split(' ').map(id)
@@ -10,16 +10,17 @@ function hasMarks(key){
  const h=layers.get(key)||[]
  return h.slice(h.map(i=>!!i.clear).lastIndexOf(true)+1).some(i=>!i.erase)
 }
-let resumeSpin=false
-main.addEventListener("pointerdown",e=>{if([slate,paper,overlay].includes(e.target))resumeSpin=false},true)
-document.addEventListener("click",e=>{if(e.target.closest("#btn-spin,.rot-ctrl")){resumeSpin=true;freeze()}})
-const frozen=()=>writing||!!stroke||id('pdfBox').open
-function freeze(){
- if(frozen()||hasMarks(inkKey())&&!resumeSpin)stage.dataset.paused='yes'
- else delete stage.dataset.paused
-}
 const layers=new Map(),tone=['#ffca68','#75f4c8','#fb7185','#f1f6ff']
 let writing=false,erasing=false,color=0,stroke=null
+const visibilityButton=document.getElementById('visibilityInk')
+function showInk(show){
+ overlay.style.opacity=show?'1':'0'
+ visibilityButton.textContent=show?'隐藏笔迹':'显示笔迹'
+ visibilityButton.setAttribute('aria-pressed',String(!show))
+ if(!show)toggleInk(false)
+}
+visibilityButton.onclick=()=>showInk(overlay.style.opacity==='0')
+showInk(true)
 const ctxInk=overlay.getContext('2d')
 let onlyPen=/iPad/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)
 try{const stored=localStorage.getItem('poly51.penOnly');if(stored!==null)onlyPen=stored==='1'}catch{}
@@ -48,7 +49,7 @@ function buttonsInk(){
 }
 function toggleInk(active,erase=false){
  finishInk();writing=active;erasing=active&&erase;nib.hidden=true
- if(active)pause();freeze()
+ if(active)showInk(true)
  overlay.style.pointerEvents=active?'auto':'none'
  overlay.style.cursor=erasing?'none':'crosshair'
  buttonsInk()
@@ -58,8 +59,8 @@ function repaint(){
  if(!w||!h)return
  if(overlay.width!==w||overlay.height!==h){overlay.width=w;overlay.height=h}
  ctxInk.clearRect(0,0,w,h)
- for(const s of layers.get(inkKey())||[])if(s.clear)ctxInk.clearRect(0,0,w,h);else replayInk(s)
- buttonsInk();freeze()
+ for(const s of layers.get(inkKey())||[])if(s.clear)ctxInk.clearRect(0,0,w,h);else trace(s,0,s!==stroke)
+ buttonsInk()
 }
 // Draw only the newly sampled segment, joining at midpoints. Replay in original coordinates.
 function trace(s,from,end,c=ctxInk){
@@ -96,14 +97,14 @@ for(const el of [paper,overlay,slate]){
   }
   if(s.erase){nib.hidden=false;nib.style.left=e.clientX-r.left+'px';nib.style.top=e.clientY-r.top+'px'}
   if(p.length>start||end)trace(s,start,end)
-  if(end){stroke=null;nib.hidden=true;freeze()}
+  if(end){stroke=null;nib.hidden=true}
  }
  el.onpointerdown=e=>{
   if(!accepted(e))return
   if(!e.isPrimary||e.button!==0||stroke)return
-  pause();stage.dataset.paused="1";e.preventDefault();el.setPointerCapture(e.pointerId)
+  if(overlay.style.opacity==="0")showInk(true);e.preventDefault();el.setPointerCapture(e.pointerId)
   if(!layers.has(inkKey()))layers.set(inkKey(),[])
-  stroke={camera:camera(),el,diameter,id:e.pointerId,w:overlay.clientWidth,h:overlay.clientHeight,p:[],erase:erasing,c:tone[color]}
+  stroke={el,diameter,id:e.pointerId,w:overlay.clientWidth,h:overlay.clientHeight,p:[],erase:erasing,c:tone[color]}
   layers.get(inkKey()).push(stroke);sample(e);buttonsInk()
  }
  el.onpointermove=e=>{
@@ -140,30 +141,12 @@ function syncCamera(){
  const value=Math.round(100*zoomLab)
  if(percent.textContent!==value+'%'){percent.textContent=value+'%';magnify.value=value}
 }
-function camera(){
- if(!hasLab||freeMode||!plot.clientWidth)return null
- const a=plot.getBoundingClientRect(),b=overlay.getBoundingClientRect()
- return {l:a.left-b.left,t:a.top-b.top,w:a.width,h:a.height,z:zoomLab*Math.min(a.width,a.height),cx:a.left-b.left+a.width*(.5+panX),cy:a.top-b.top+a.height*(.5+panY)}
-}
-// Split every original stroke at the viewport boundary. Only its plot portion moves.
-function replayInk(s){
- const a=s.camera,b=camera(),c=ctxInk
- if(!a||!b)return trace(s,0,s!==stroke)
- const sx=c.canvas.width/s.w,sy=c.canvas.height/s.h
- c.save();c.beginPath();c.rect(0,0,c.canvas.width,c.canvas.height);c.rect(a.l*sx,a.t*sy,a.w*sx,a.h*sy);c.clip('evenodd')
- trace(s,0,s!==stroke);c.restore()
- c.save();c.scale(c.canvas.width/overlay.clientWidth,c.canvas.height/overlay.clientHeight)
- c.beginPath();c.rect(b.l,b.t,b.w,b.h);c.clip()
- c.translate(b.cx,b.cy);c.scale(b.z/a.z,b.z/a.z);c.translate(-a.cx,-a.cy)
- c.beginPath();c.rect(a.l,a.t,a.w,a.h);c.clip()
- c.scale(1/sx,1/sy);trace(s,0,s!==stroke);c.restore()
-}
 function lensMove(z,X=0,Y=0,dx=0,dy=0){
  if(stroke||!plot.clientWidth)return
  const nextZoom=clamp(z,.3,3),r=nextZoom/zoomLab
  panX=clamp(panX*r+(X*(1-r)+dx)/plot.clientWidth,-nextZoom*.48,nextZoom*.48)
  panY=clamp(panY*r+(Y*(1-r)+dy)/plot.clientHeight,-nextZoom*.48,nextZoom*.48)
- zoomLab=nextZoom;draw();repaint()
+ zoomLab=nextZoom;draw()
 }
 smaller.onclick=()=>lensMove(zoomLab-.1)
 larger.onclick=()=>lensMove(zoomLab+.1)
@@ -232,10 +215,10 @@ for(const name of ['pointerup','pointercancel','lostpointercapture'])main.addEve
 window.addEventListener('blur',()=>fingers.clear())
 id('btn-reset').addEventListener('click',()=>homeLens.click())
 document.addEventListener('keydown',e=>{if(e.key.toLowerCase()==='r'&&!id('pdfBox').open)homeLens.click()})
-const pdf=handout({id,stage3d,quiz,LESSONS,hasMarks,inkKey,pause:()=>{finishInk();pause()},freeze})
+const pdf=handout({id,stage3d,quiz,LESSONS,hasMarks,inkKey,finishInk})
 function setMode(mode,remember=true){
- if(remember){finishInk();pause();pdf.record(page)}
- resumeSpin=false;freeMode=mode==='black';main.dataset.mode=mode
+ if(remember){finishInk();pdf.record(page)}
+ freeMode=mode==='black';main.dataset.mode=mode
  for(const b of modes.children)b.setAttribute('aria-pressed',b.dataset.mode===mode)
  toggleInk(false)
  if(remember){stage3d.resize();draw();repaint()}
@@ -271,5 +254,5 @@ function restore(){
 }
 new ResizeObserver(()=>{if(page){stage3d.resize();draw();repaint()}}).observe(stage)
 new ResizeObserver(repaint).observe(overlay)
-return {leave,enter,restore,frozen,get lens(){return [zoomLab,panX,panY]},get marks(){return hasMarks(inkKey())}}
+return {leave,enter,restore,get lens(){return [zoomLab,panX,panY]},get marks(){return hasMarks(inkKey())}}
 }

@@ -1,9 +1,9 @@
-import {createDesk} from './desk.js?v=desk51';
+import {createDesk} from './desk.js?v=ink52';
 /* ==========================================================================
    src/main.js — 立体几何 3D 互动课件主入口（全 51 页原生数学排版 + 防泄题联动）
    先加载本地全局 THREE 与本地 KaTeX，再动态导入 core/index.js 与 core/native.js
    ========================================================================== */
-import { createStageRenderer } from './renderer3d.js?v=desk51';
+import { createStageRenderer } from './renderer3d.js?v=ink52';
 import { renderNetPanel, highlightNetFace } from './net2d.js?v=20261223-r1';
 import { createQuizController } from './quiz3d.js?v=20261223-r1';
 import { createUI } from './ui.js?v=20261223-r1';
@@ -409,10 +409,10 @@ async function bootstrap() {
   stage3d.setTickCallback((rotDt, animDt) => {
     const dtAnim = animDt != null ? animDt : Math.min(0.05, rotDt);
     if (state.frame.kind === 'quiz') {
-      quiz.tick(desk.frozen()?0:rotDt);
+      quiz.tick(rotDt);
     }
 
-    if (cutAnim && cutAnim.playing && !desk.frozen()) {
+    if (cutAnim && cutAnim.playing) {
       if (cutAnim.mode === 'frustumCut') {
         cutAnim.t += dtAnim;
         const p = (Math.sin(cutAnim.t * 0.35) + 1) / 2;
@@ -455,10 +455,7 @@ async function bootstrap() {
     })
   });
 
-  const desk=createDesk({stage3d,quiz,state,ui,LESSONS,pause(){
-    if(stepPlay.active)stopStepPlay()
-    if(cutAnim?.playing){cutAnim.playing=false;syncAnimBar()}
-  }})
+  const desk=createDesk({stage3d,quiz,state,ui,LESSONS})
   window.__course.desk=desk
   stage3d.start();
   goPage(ui.firstVisible());

@@ -1131,7 +1131,7 @@ export function createStageRenderer({ canvas, stageEl, labelEl, pickEl, core }) 
     controls.state.autoRotate = false;
 
     const nowMs = performance.now();
-    const canSpin = !stageEl.dataset.paused && autoRotate && allowSpin && rotationSpeedDeg > 0
+    const canSpin = autoRotate && allowSpin && rotationSpeedDeg > 0
       && !isUserDragging && nowMs >= wheelPauseUntil && !document.hidden;
 
     if (canSpin && rotDt > 0) {

@@ -1,4 +1,4 @@
-export function handout({id,stage3d,quiz,LESSONS,hasMarks,inkKey,pause,freeze}){
+export function handout({id,stage3d,quiz,LESSONS,hasMarks,inkKey,finishInk}){
 const {max,min}=Math,T=Math.PI*2,mint='#75f4c8',white='#edf6ff'
 const [main,stage,gl,panel,content,overlay,slate,paper,prints,pdfBox,pdfLink,pdfStatus,scopeInfo,withSteps,printAction,fallback]=
 'main stage gl panel content overlay slate paper prints pdfBox pdfLink pdfStatus scopeInfo withSteps printAction fallback'.split(' ').map(id)
@@ -115,7 +115,7 @@ function capture(page){
    if(id('netbox').classList.contains('on')){box(id('netbox'),'#0d1d2c');glyphs(id('netbox'))}
   }
  }
- if(hasMarks(inkKey()))op('image',overlay.toDataURL(),base.x,base.y,W,H,false,panels)
+ if(hasMarks(inkKey()))op('handwriting',overlay.toDataURL(),base.x,base.y,W,H,false,panels)
  frames.set(page,{ops,W,H,mode,ink:hasMarks(inkKey()),note:mode==='note',steps:includeSteps&&!!content.querySelector('.solstep.revealed'),left:base.x,top:base.y})
 }
 async function composite(frame,include){
@@ -184,6 +184,7 @@ async function composite(frame,include){
  }
  for(const [opt,name,args] of ops){
   if(opt&&!include)continue
+  if(name==='handwriting'){if(overlay.style.opacity!=='0')await actions.image(...args);continue}
   if(name==='image')await actions.image(...args)
   else if(actions[name])actions[name](...args)
   else c[name](...args)
@@ -237,10 +238,10 @@ function update(){
 }
 withSteps.onchange=update
 id('exportBtn').onclick=()=>{
- pause();pdfBox.showModal();freeze();pdfStatus.textContent='';pdfLink.hidden=true
+ finishInk();pdfBox.showModal();pdfStatus.textContent='';pdfLink.hidden=true
  record(current(),true);update();if(!all.disabled)all.checked=true
 }
-pdfBox.addEventListener('close',freeze)
+
 pdfBox.querySelector('nav button').onclick=()=>pdfBox.close()
 printAction.onclick=()=>download(false)
 fallback.onclick=()=>download(true)
