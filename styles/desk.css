@@ -100,3 +100,8 @@
 @media(max-width:1100px){#main #lens input,#lens input{width:49px}}
 
 #rot-ctrl.view-frozen{display:none!important}
+
+/* Keep fast taps and native scrolling. Drawing and camera surfaces own their gestures. */
+html,body,main,#main,#content,#sheet,#board,#sidebar,dialog,button,[role="button"],a,select,label,input,#pens,#lens,header,footer,nav,.anim-bar,#tools,#view-switcher{touch-action:manipulation}
+button,[role="button"],header,footer,nav,#pens,#lens,#tools,#view-switcher,.anim-bar,.rot-ctrl{-webkit-user-select:none;user-select:none}
+#overlay,#paper,#slate,#ink,#gl,#plot{touch-action:none}
